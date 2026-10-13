@@ -1,6 +1,26 @@
 """Drive the real binary in a pty: send keys / SGR mouse, print the emulated screen."""
 import os, pty, sys, time, select, json, pyte
 
+def show(screen):
+    """Like pyte's Screen.display, but tolerant of orphaned wide-glyph continuation cells
+    (pyte stores "" there and crashes when the glyph's first half was overwritten)."""
+    from wcwidth import wcwidth
+    rows = []
+    for y in range(screen.lines):
+        line, skip = [], False
+        for x in range(screen.columns):
+            ch = screen.buffer[y][x].data
+            if skip:
+                skip = False
+                continue
+            if not ch:
+                line.append("?")  # orphan: visible marker so tests can spot it
+                continue
+            line.append(ch)
+            skip = wcwidth(ch[0]) == 2
+        rows.append("".join(line))
+    return rows
+
 def run(args, steps, cols=80, rows=24, env_extra=None):
     pid, fd = pty.fork()
     if pid == 0:
@@ -19,7 +39,7 @@ def run(args, steps, cols=80, rows=24, env_extra=None):
     pump(0.8)
     for step in steps:
         if step[0] == "shot":
-            print(f"----- {step[1]}"); print("\n".join(screen.display))
+            print(f"----- {step[1]}"); print("\n".join(show(screen)))
             continue
         if step[0] == "key": os.write(fd, step[1].encode())
         elif step[0] == "mouse":  # (kind, button, x, y) 0-based cells

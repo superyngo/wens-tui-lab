@@ -6,4 +6,4 @@ fix the skill.
 
 - Terms follow the skill: State / Geometry / Render / Input, frame hit map, overlay, drag session.
 - Plan and findings: `~/repos/wensdev/docs/tmp/claude-scratch/tui-demo-plan.md` (scratch).
-- Status: stage a+b (skeleton, tiling) done; stage c (desktop windows) next.
+- Status: stage a+b (skeleton, tiling) and stage c (desktop windows) done.

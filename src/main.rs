@@ -1,4 +1,6 @@
 mod app;
+mod desk;
+mod desk_input;
 mod dialog;
 mod geom;
 mod hitmap;

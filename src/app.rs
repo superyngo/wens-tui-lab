@@ -5,6 +5,8 @@ use ratatui::crossterm::event::{
 };
 
 use crate::{
+    desk::{Desk, Edges, WinButton, WinId},
+    desk_input::{DeskAction, WinDrag},
     dialog::DialogButton,
     hitmap::HitMap,
     menu::{Menu, MenuAnchor, MenuHit, MenuItem},
@@ -32,6 +34,12 @@ pub enum Target {
     LayoutRow(usize),
     Button(DialogButton),
     DialogBody,
+    Desktop,
+    Window(WinId),
+    TitleBar(WinId),
+    WinBtn(WinId, WinButton),
+    Edge(WinId, Edges),
+    TaskButton(WinId),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -44,6 +52,7 @@ pub enum Action {
     Flip(SplitPath),
     Swap(SplitPath),
     Mode(Mode),
+    Desk(DeskAction),
     Quit,
 }
 
@@ -74,6 +83,8 @@ pub struct App {
     pub next_id: PaneId,
     pub overlay: Option<Overlay>,
     pub drag: Option<DividerDrag>,
+    pub desk: Desk,
+    pub win_drag: Option<WinDrag>,
     pub hover: Option<Target>,
     pub hits: HitMap<Target>,
     pub theme: Theme,
@@ -99,6 +110,8 @@ impl App {
             next_id: 4,
             overlay: None,
             drag: None,
+            desk: Desk::demo(),
+            win_drag: None,
             hover: None,
             hits: HitMap::default(),
             theme,
@@ -119,6 +132,7 @@ impl App {
             self.overlay = None;
         }
         self.drag = None;
+        self.win_drag = None;
     }
 
     // ---------------------------------------------------------------- keyboard
@@ -136,6 +150,12 @@ impl App {
             }
             return;
         }
+        if let Some(drag) = self.win_drag.take() {
+            if key.code == KeyCode::Esc {
+                self.cancel_win_drag(drag);
+            }
+            return;
+        }
         if let Some(overlay) = self.overlay.take() {
             self.overlay_key(overlay, key);
             return;
@@ -145,7 +165,7 @@ impl App {
             KeyCode::F(1) => self.mode = Mode::Tile,
             KeyCode::F(2) => self.mode = Mode::Desk,
             _ if self.mode == Mode::Tile => self.tile_key(key),
-            _ => {}
+            _ => self.desk_key(key),
         }
     }
 
@@ -277,6 +297,10 @@ impl App {
             }
             return;
         }
+        if let Some(drag) = self.win_drag.take() {
+            self.win_drag = self.continue_win_drag(drag, m.kind, x, y);
+            return;
+        }
         let hit = self.hits.hit(x, y);
         if m.kind == MouseEventKind::Moved {
             if let (Some(Overlay::Menu(menu)), Some(Target::Menu(MenuHit::Row(i)))) =
@@ -312,6 +336,7 @@ impl App {
             (MouseEventKind::Down(MouseButton::Right), Some(target)) => {
                 self.open_context(target, x, y)
             }
+            (kind, Some(target)) if self.mode == Mode::Desk => self.desk_mouse(kind, target, x, y),
             _ => {}
         }
     }
@@ -437,13 +462,15 @@ impl App {
                     MenuItem::new("Quit", "q", Action::Quit),
                 ],
             ),
-            _ => return None,
+            other => return self.desk_context(other),
         })
     }
 
     pub fn open_context(&mut self, target: Target, x: u16, y: u16) {
-        if let Target::Pane(id) = target {
-            self.focus = id;
+        match target {
+            Target::Pane(id) => self.focus = id,
+            Target::Window(id) | Target::TitleBar(id) | Target::Edge(id, _) => self.desk.raise(id),
+            _ => {}
         }
         self.overlay = self
             .context_items(&target)
@@ -484,6 +511,7 @@ impl App {
             Action::Flip(path) => self.root.flip(&path),
             Action::Swap(path) => self.root.swap(&path),
             Action::Mode(mode) => self.mode = mode,
+            Action::Desk(action) => self.desk_perform(action),
             Action::Quit => self.quit = true,
         }
     }

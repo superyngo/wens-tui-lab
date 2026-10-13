@@ -4,13 +4,14 @@ use ratatui::{
     Frame,
     buffer::Buffer,
     layout::{Constraint, Layout, Rect},
-    style::Modifier,
+    style::{Modifier, Style},
     text::{Line, Span},
-    widgets::{Paragraph, Widget, Wrap},
+    widgets::{Block, BorderType, Clear, Paragraph, Widget, Wrap},
 };
 
 use crate::{
     app::{App, Mode, Overlay, Target, pane_title},
+    desk::{self, WinButton, WinState},
     dialog::{self, DialogButton},
     geom::{centered_rect, fit_width, truncate_to_width},
     hitmap::HitMap,
@@ -38,7 +39,7 @@ pub fn render(frame: &mut Frame, app: &App) -> HitMap<Target> {
     let [work, bar] = Layout::vertical([Constraint::Min(0), Constraint::Length(1)]).areas(area);
     match app.mode {
         Mode::Tile => render_tiles(buf, work, app, &mut hits),
-        Mode::Desk => render_desk_placeholder(buf, work, app),
+        Mode::Desk => render_desk(buf, work, app, &mut hits),
     }
     render_bar(buf, bar, app, &mut hits);
     match &app.overlay {
@@ -121,12 +122,119 @@ fn render_tiles(buf: &mut Buffer, area: Rect, app: &App, hits: &mut HitMap<Targe
     }
 }
 
-fn render_desk_placeholder(buf: &mut Buffer, area: Rect, app: &App) {
-    buf.set_style(area, ratatui::style::Style::new().bg(app.theme.desktop_bg));
-    Paragraph::new("Desktop mode — coming in stage c. F1 returns to the tiling workspace.")
-        .style(app.theme.text())
-        .wrap(Wrap { trim: true })
-        .render(area.inner(ratatui::layout::Margin::new(2, 1)), buf);
+fn render_desk(buf: &mut Buffer, area: Rect, app: &App, hits: &mut HitMap<Target>) {
+    let theme = &app.theme;
+    buf.set_style(area, Style::new().bg(theme.desktop_bg));
+    hits.push(area, Target::Desktop);
+    // The snap grid is hidden; it appears only while a window is being dragged.
+    if app.win_drag.is_some() {
+        for y in desk::grid_lines(area.y, area.height, desk::GRID_ROWS) {
+            for x in desk::grid_lines(area.x, area.width, desk::GRID_COLS) {
+                if x < area.right() && y < area.bottom() {
+                    buf[(x, y)].set_symbol("·").set_style(theme.muted());
+                }
+            }
+        }
+    }
+    for (z, win) in app.desk.windows.iter().enumerate() {
+        if win.state == WinState::Minimized {
+            continue;
+        }
+        let frame = match win.state {
+            WinState::Maximized { .. } => area,
+            _ => desk::fit(win.rect, area),
+        };
+        if frame.width < 3 || frame.height < 3 {
+            continue;
+        }
+        let focused = app.desk.focus == Some(win.id);
+        let dragging = app.win_drag.is_some_and(|d| d.id == win.id);
+        let border = if focused || dragging {
+            theme.accent()
+        } else {
+            theme.muted()
+        };
+        Clear.render(frame, buf);
+        let title_style = if focused {
+            theme.focus()
+        } else {
+            theme.panel()
+        };
+        let block = Block::bordered()
+            .border_type(if focused {
+                BorderType::Thick
+            } else {
+                BorderType::Plain
+            })
+            .border_style(border)
+            .style(theme.panel());
+        let inner = block.inner(frame);
+        block.render(frame, buf);
+        // Container first, then handles, title bar and buttons (contracts C2 push order).
+        hits.push(frame, Target::Window(win.id));
+        if !matches!(win.state, WinState::Maximized { .. }) {
+            for (rect, edges) in desk::handles(frame) {
+                hits.push(rect, Target::Edge(win.id, edges));
+            }
+        }
+        let bar = Rect::new(frame.x + 1, frame.y, frame.width - 2, 1);
+        hits.push(bar, Target::TitleBar(win.id));
+        let buttons = [
+            (WinButton::Minimize, " _ "),
+            (WinButton::Maximize, " □ "),
+            (WinButton::Close, " × "),
+        ];
+        let show_buttons = bar.width >= 9 + 6;
+        let title_w = if show_buttons {
+            bar.width - 9
+        } else {
+            bar.width
+        };
+        let title = format!(" {} ", win.title);
+        Span::styled(truncate_to_width(&title, title_w), title_style)
+            .render(Rect::new(bar.x, bar.y, title_w, 1), buf);
+        if show_buttons {
+            for (i, (button, glyph)) in buttons.into_iter().enumerate() {
+                let rect = Rect::new(bar.right() - 9 + 3 * i as u16, bar.y, 3, 1);
+                let hovered = app.hover == Some(Target::WinBtn(win.id, button));
+                let style = match (button, hovered) {
+                    (WinButton::Close, true) => theme.danger_focus(),
+                    (_, true) => theme.focus(),
+                    _ => border,
+                };
+                Span::styled(glyph, style).render(rect, buf);
+                hits.push(rect, Target::WinBtn(win.id, button));
+            }
+        }
+        let state = match win.state {
+            WinState::Maximized { .. } => "maximized",
+            _ => "normal",
+        };
+        let lines = [
+            format!("z {} · {state}", z + 1),
+            format!("{},{}  {}×{}", frame.x, frame.y, frame.width, frame.height),
+            String::new(),
+            "drag title: move".into(),
+            "drag edge/corner: resize".into(),
+            "right-click: menu".into(),
+        ];
+        let lines: Vec<Line> = lines
+            .iter()
+            .map(|l| {
+                Line::styled(
+                    format!(" {}", truncate_to_width(l, inner.width.saturating_sub(1))),
+                    theme.panel(),
+                )
+            })
+            .collect();
+        Paragraph::new(lines).render(inner, buf);
+    }
+    if let Some(zone) = app.win_drag.and_then(|d| d.zone) {
+        Block::bordered()
+            .border_type(BorderType::Double)
+            .border_style(theme.accent().add_modifier(Modifier::BOLD))
+            .render(zone, buf);
+    }
 }
 
 fn render_bar(buf: &mut Buffer, bar: Rect, app: &App, hits: &mut HitMap<Target>) {
@@ -156,8 +264,45 @@ fn render_bar(buf: &mut Buffer, bar: Rect, app: &App, hits: &mut HitMap<Target>)
             theme.panel().patch(theme.accent()),
             Target::LayoutButton,
         );
+    } else {
+        // Taskbar: one button per window in creation order (stable, unlike z-order).
+        let mut ids: Vec<_> = app
+            .desk
+            .windows
+            .iter()
+            .map(|w| (w.id, w.title.as_str(), w.state))
+            .collect();
+        ids.sort_by_key(|(id, ..)| *id);
+        for (id, title, state) in ids {
+            let style = if app.desk.focus == Some(id) {
+                theme.focus()
+            } else if state == WinState::Minimized {
+                theme.panel().patch(theme.muted())
+            } else {
+                theme.selection()
+            };
+            let mark = if state == WinState::Minimized {
+                "▫"
+            } else {
+                "▪"
+            };
+            button(
+                buf,
+                &format!(" {mark} {} ", truncate_to_width(title, 12)),
+                style,
+                Target::TaskButton(id),
+            );
+        }
     }
-    let hint = if let Some(drag) = &app.drag {
+    let hint = if let Some(drag) = &app.win_drag {
+        match (drag.kind, drag.zone) {
+            (_, Some(_)) => "release to snap · esc restores".to_string(),
+            (crate::desk_input::WinDragKind::Move { .. }, None) => {
+                "moving · edges snap to grid · esc restores".into()
+            }
+            _ => "resizing · edges snap to grid · esc restores".into(),
+        }
+    } else if let Some(drag) = &app.drag {
         let ratio = app.root.ratio(&drag.divider.path).unwrap_or(0.5);
         format!(
             "resizing {:.0}% · release to keep · esc restores",
@@ -167,6 +312,8 @@ fn render_bar(buf: &mut Buffer, bar: Rect, app: &App, hits: &mut HitMap<Target>)
         "↑↓ move · ↵ choose · esc close".to_string()
     } else if !app.status.is_empty() {
         app.status.clone()
+    } else if app.mode == Mode::Desk {
+        "tab cycle · n new · arrows move · ⇧arrows size · + max · - min · m menu".to_string()
     } else {
         "tab focus · | - split · x close · [ ] resize · m menu · q quit".to_string()
     };

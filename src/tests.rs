@@ -9,6 +9,7 @@ use ratatui::{
 
 use crate::{
     app::{App, Mode, Overlay, Target},
+    desk::{Edges, WinButton, WinState},
     dialog::DialogButton,
     menu::MenuHit,
     theme::Theme,
@@ -224,4 +225,167 @@ fn wide_title_renders_without_splitting_glyph() {
         x += unicode_width::UnicodeWidthStr::width(sym).max(1) as u16;
     }
     assert!(row.contains("ＷＩＤＥ"), "{row:?}");
+}
+
+// ------------------------------------------------------------------ desktop
+
+fn desk_app() -> App {
+    let mut app = App::new(Mode::Desk, Theme::dark());
+    draw(&mut app, 80, 24);
+    app
+}
+
+fn frame_of(app: &App, id: u32) -> Rect {
+    app.hits.rect_of(&Target::Window(id)).unwrap()
+}
+
+const DRAG: MouseEventKind = MouseEventKind::Drag(MouseButton::Left);
+const UP: MouseEventKind = MouseEventKind::Up(MouseButton::Left);
+
+#[test]
+fn overlapping_windows_hit_the_top_one_and_click_raises() {
+    let mut app = desk_app();
+    assert_eq!(app.hits.hit(50, 9), Some(Target::Window(3)));
+    // Click a part of window 2 that 3 does not cover: it rises above 3.
+    mouse(&mut app, LEFT, (30, 12));
+    assert_eq!(app.desk.focus, Some(2));
+    assert_eq!(app.desk.windows.last().unwrap().id, 2);
+    assert_eq!(app.hits.hit(50, 9), Some(Target::Window(2)));
+}
+
+#[test]
+fn title_drag_moves_with_grab_offset_and_esc_restores() {
+    let mut app = desk_app();
+    let before = frame_of(&app, 1);
+    let grab = (before.x + 5, before.y);
+    assert_eq!(app.hits.hit(grab.0, grab.1), Some(Target::TitleBar(1)));
+    mouse(&mut app, LEFT, grab);
+    assert!(app.win_drag.is_some());
+    // The grid dots appear only during a drag.
+    mouse(&mut app, DRAG, (grab.0 + 11, grab.1 + 4));
+    let moved = frame_of(&app, 1);
+    // x 3 + 11 = 14 → snaps to the grid line at 13 (80 / 12 * 2).
+    assert_eq!((moved.x, moved.width), (13, before.width));
+    key(&mut app, KeyCode::Esc);
+    assert!(app.win_drag.is_none());
+    assert_eq!(frame_of(&app, 1), before);
+}
+
+#[test]
+fn corner_resize_keeps_opposite_corner_and_minimum() {
+    let mut app = desk_app();
+    key(&mut app, KeyCode::Tab); // raise window 1 so its corner is not covered
+    let f = frame_of(&app, 1);
+    let corner = (f.right() - 1, f.bottom() - 1);
+    assert_eq!(
+        app.hits.hit(corner.0, corner.1),
+        Some(Target::Edge(
+            1,
+            Edges {
+                right: true,
+                bottom: true,
+                ..Edges::default()
+            }
+        ))
+    );
+    mouse(&mut app, LEFT, corner);
+    mouse(&mut app, DRAG, (0, 0));
+    mouse(&mut app, UP, (0, 0));
+    let r = frame_of(&app, 1);
+    assert_eq!(
+        (r.x, r.y, r.width, r.height),
+        (f.x, f.y, crate::desk::MIN_W, crate::desk::MIN_H)
+    );
+}
+
+#[test]
+fn drag_to_left_edge_snaps_to_half_and_restores_on_drag() {
+    let mut app = desk_app();
+    let f = frame_of(&app, 3);
+    mouse(&mut app, LEFT, (f.x + 4, f.y));
+    mouse(&mut app, DRAG, (0, 10));
+    assert!(app.win_drag.unwrap().zone.is_some());
+    mouse(&mut app, UP, (0, 10));
+    assert_eq!(frame_of(&app, 3), Rect::new(0, 0, 40, 23));
+    // Maximize, then drag the title: the window returns to a normal size under the pointer.
+    let max = center(&app, &Target::WinBtn(3, WinButton::Maximize));
+    mouse(&mut app, LEFT, max);
+    assert_eq!(frame_of(&app, 3), Rect::new(0, 0, 80, 23));
+    assert!(
+        app.hits
+            .rect_of(&Target::Edge(
+                3,
+                Edges {
+                    left: true,
+                    ..Edges::default()
+                }
+            ))
+            .is_none()
+    );
+    mouse(&mut app, LEFT, (30, 0));
+    mouse(&mut app, DRAG, (30, 8));
+    mouse(&mut app, UP, (30, 8));
+    assert_eq!(app.desk.get(3).unwrap().state, WinState::Normal);
+    assert_eq!(frame_of(&app, 3).width, 40);
+}
+
+#[test]
+fn right_click_menus_follow_the_target() {
+    let mut app = desk_app();
+    let f = frame_of(&app, 1);
+    mouse(&mut app, RIGHT, (f.x + 3, f.y));
+    let Some(Overlay::Menu(menu)) = &app.overlay else {
+        panic!("no menu")
+    };
+    assert_eq!(menu.title, "notes");
+    assert_eq!(app.desk.focus, Some(1), "right-click raises");
+    mouse(&mut app, RIGHT, (78, 20));
+    let Some(Overlay::Menu(menu)) = &app.overlay else {
+        panic!("no menu")
+    };
+    assert_eq!(menu.title, "desktop");
+    let new = center(&app, &Target::Menu(MenuHit::Row(0)));
+    mouse(&mut app, LEFT, new);
+    assert_eq!(app.desk.windows.len(), 4);
+    assert_eq!(app.desk.focus, Some(4));
+}
+
+#[test]
+fn taskbar_button_minimizes_active_then_restores() {
+    let mut app = desk_app();
+    let b3 = center(&app, &Target::TaskButton(3));
+    mouse(&mut app, LEFT, b3);
+    assert_eq!(app.desk.get(3).unwrap().state, WinState::Minimized);
+    assert!(app.hits.rect_of(&Target::Window(3)).is_none());
+    assert_eq!(app.desk.focus, Some(2));
+    mouse(&mut app, LEFT, b3);
+    assert_eq!(app.desk.get(3).unwrap().state, WinState::Normal);
+    assert_eq!(app.desk.focus, Some(3));
+}
+
+#[test]
+fn desk_keyboard_paths() {
+    let mut app = desk_app();
+    let f = frame_of(&app, 3);
+    key(&mut app, KeyCode::Left);
+    assert_eq!(frame_of(&app, 3).x, f.x - 6);
+    app.on_key(KeyEvent::new(KeyCode::Right, KeyModifiers::SHIFT));
+    draw(&mut app, 80, 24);
+    assert_eq!(frame_of(&app, 3).width, f.width + 6);
+    key(&mut app, KeyCode::Char('x'));
+    assert!(app.desk.get(3).is_none());
+    key(&mut app, KeyCode::Char('t'));
+    assert_eq!(frame_of(&app, 1), Rect::new(0, 0, 40, 23));
+}
+
+#[test]
+fn desk_tiny_screens_do_not_panic() {
+    for (w, h) in [(0, 0), (1, 1), (24, 6), (30, 8), (40, 10)] {
+        let mut app = App::new(Mode::Desk, Theme::mono());
+        draw(&mut app, w, h);
+        app.on_key(KeyEvent::new(KeyCode::Char('t'), KeyModifiers::NONE));
+        draw(&mut app, w, h);
+        app.on_key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::NONE));
+        draw(&mut app, w, h);
+    }
 }
