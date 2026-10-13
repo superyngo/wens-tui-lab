@@ -1,0 +1,1 @@
+{"args":["target/debug/wens-tui-lab"],"steps":[["shot","initial"],["mouse",2,60,5,false],["mouse",2,60,5,true],["shot","right-click pane 2"],["key","\u001b"],["mouse",0,47,5,false],["mouse",32,30,5,false],["shot","dragging"],["mouse",0,30,5,true],["key","L"],["mouse",0,30,12,false],["shot","layout dialog, grid highlighted"],["mouse",0,30,12,false],["shot","grid applied"]]}

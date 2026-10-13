@@ -1,0 +1,1 @@
+{"args":["target/debug/wens-tui-lab"],"steps":[["key","L"],["mouse",0,20,10,false],["mouse",0,20,10,true],["shot","grid highlighted"],["mouse",0,20,10,false],["shot","grid applied"],["mouse",2,79,22,false],["shot","bar menu at bottom-right"],["key","\u001b"],["key","x"],["key","\r"],["shot","enter on confirm did nothing"]]}

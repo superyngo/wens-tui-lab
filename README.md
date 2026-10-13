@@ -1,0 +1,39 @@
+# wens-tui-lab
+
+A ratatui 0.30 demo with **no real functionality**. It exists to exercise the
+[`tui-components`](https://github.com/superyngo/wensdev/tree/main/skills/tui-components) skill: every
+pattern built here is written back into that skill as a spec.
+
+```sh
+cargo run            # tiling workspace (default)
+cargo run -- desk    # desktop with floating windows
+```
+
+## Modes
+
+| Mode | What it shows |
+|---|---|
+| `tile` (F1) | A split-tree workspace. You can drag the dividers, pick a preset layout from the Layout dialog (`L`), split a pane (`\|` / `-`) and close a pane (`x`, asks for confirmation) |
+| `desk` (F2) | Floating windows (stage c, in progress) |
+
+Right-click opens a context menu for whatever is under the pointer: a pane, a divider or the status bar. `m` opens the
+same menu for the focused pane from the keyboard. `NO_COLOR=1` switches to the monochrome theme.
+
+## Layout
+
+| Module | Role (skill contract) |
+|---|---|
+| `hitmap` | Frame hit map (C2) |
+| `geom` | Clamp, centered rect, display-width truncation (C6, C7) |
+| `theme` | Role palette + `NO_COLOR` (C8) |
+| `menu`, `dialog` | `menu-dropdown.md`, `modal-dialog.md` |
+| `tile` | Split tree + divider geometry (`split-panes.md`) |
+| `app` | State + input; drag sessions (C11) |
+| `ui` | Pure render returning the hit map |
+
+## Tests
+
+`cargo test` covers geometry and whole-frame input. The frame tests render with `TestBackend` and
+click at the centers of rects taken from the hit map. To exercise the real binary in a pty,
+`scripts/pty_drive.py` sends keys and SGR mouse sequences and prints the screen as
+the `pyte` terminal emulator sees it. Run it with `uv run --with pyte python3 scripts/pty_drive.py scripts/pty/s1.json`.

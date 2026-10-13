@@ -1,0 +1,11 @@
+[package]
+name = "wens-tui-lab"
+version = "0.1.0"
+edition = "2024"
+description = "Non-functional ratatui demo: tiling workspace and floating desktop, built to the tui-components skill"
+license = "MIT"
+publish = false
+
+[dependencies]
+ratatui = "0.30"
+unicode-width = "0.2"

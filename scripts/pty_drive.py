@@ -1,0 +1,36 @@
+"""Drive the real binary in a pty: send keys / SGR mouse, print the emulated screen."""
+import os, pty, sys, time, select, json, pyte
+
+def run(args, steps, cols=80, rows=24, env_extra=None):
+    pid, fd = pty.fork()
+    if pid == 0:
+        env = dict(os.environ, TERM="xterm-256color", **(env_extra or {}))
+        os.execvpe(args[0], args, env)
+    import fcntl, termios, struct
+    fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
+    screen = pyte.Screen(cols, rows); stream = pyte.ByteStream(screen)
+    def pump(t=0.4):
+        end = time.time() + t
+        while time.time() < end:
+            r, _, _ = select.select([fd], [], [], 0.05)
+            if r:
+                try: stream.feed(os.read(fd, 65536))
+                except OSError: return
+    pump(0.8)
+    for step in steps:
+        if step[0] == "shot":
+            print(f"----- {step[1]}"); print("\n".join(screen.display))
+            continue
+        if step[0] == "key": os.write(fd, step[1].encode())
+        elif step[0] == "mouse":  # (kind, button, x, y) 0-based cells
+            _, b, x, y, up = step
+            os.write(fd, f"\x1b[<{b};{x+1};{y+1}{'m' if up else 'M'}".encode())
+        pump()
+    os.write(fd, b"\x1b"); pump(0.2); os.write(fd, b"q"); pump(0.3)
+    done, _ = os.waitpid(pid, os.WNOHANG)
+    if not done:
+        os.kill(pid, 9); os.waitpid(pid, 0); print("!! did not exit on esc,q")
+
+if __name__ == "__main__":
+    spec = json.load(open(sys.argv[1]))
+    run(spec["args"], spec["steps"], spec.get("cols", 80), spec.get("rows", 24))
