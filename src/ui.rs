@@ -36,6 +36,10 @@ pub fn render(frame: &mut Frame, app: &App) -> HitMap<Target> {
             .render(area, buf);
         return hits;
     }
+    if app.is_mobile() {
+        crate::mobile::render(buf, area, app, &mut hits);
+        return hits;
+    }
     let [work, bar] = Layout::vertical([Constraint::Min(0), Constraint::Length(1)]).areas(area);
     match app.mode {
         Mode::Tile => render_tiles(buf, work, app, &mut hits),

@@ -19,6 +19,7 @@ use crate::{
 
 fn draw(app: &mut App, w: u16, h: u16) -> Terminal<TestBackend> {
     let mut term = Terminal::new(TestBackend::new(w, h)).unwrap();
+    app.size = (w, h);
     let mut hits = Default::default();
     term.draw(|f| hits = ui::render(f, app)).unwrap();
     app.hits = hits;
@@ -46,12 +47,14 @@ fn mouse(app: &mut App, kind: MouseEventKind, (x, y): (u16, u16)) {
         row: y,
         modifiers: KeyModifiers::NONE,
     });
-    draw(app, 80, 24);
+    let (w, h) = app.size;
+    draw(app, w, h);
 }
 
 fn key(app: &mut App, code: KeyCode) {
     app.on_key(KeyEvent::new(code, KeyModifiers::NONE));
-    draw(app, 80, 24);
+    let (w, h) = app.size;
+    draw(app, w, h);
 }
 
 const LEFT: MouseEventKind = MouseEventKind::Down(MouseButton::Left);
@@ -388,4 +391,181 @@ fn desk_tiny_screens_do_not_panic() {
         app.on_key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::NONE));
         draw(&mut app, w, h);
     }
+}
+
+// ------------------------------------------------------------------ mobile
+
+use crate::mobile::{Item, MTarget, SheetHit};
+
+fn phone(w: u16, h: u16) -> App {
+    let mut app = App::new(Mode::Tile, Theme::dark());
+    draw(&mut app, w, h);
+    app
+}
+
+fn m(target: MTarget) -> Target {
+    Target::Mobile(target)
+}
+
+/// A Termux tap: press + release on the same cell, then the next frame.
+fn tap(app: &mut App, target: MTarget) {
+    let at = center(app, &m(target));
+    mouse(app, LEFT, at);
+    mouse(app, UP, at);
+    let (w, h) = app.size;
+    draw(app, w, h);
+}
+
+fn settle(app: &mut App) {
+    for _ in 0..10 {
+        if app.mobile.reveal.is_some_and(|r| r.shown != r.target) {
+            app.tick();
+        }
+    }
+    let (w, h) = app.size;
+    draw(app, w, h);
+}
+
+#[test]
+fn narrow_width_or_force_selects_mobile_view() {
+    let app = phone(43, 39);
+    assert!(app.hits.rect_of(&m(MTarget::Fab)).is_some());
+    let mut wide = phone(80, 24);
+    assert!(wide.hits.rect_of(&m(MTarget::Fab)).is_none());
+    wide.mobile.force = true;
+    draw(&mut wide, 80, 24);
+    assert!(wide.hits.rect_of(&m(MTarget::Fab)).is_some());
+}
+
+#[test]
+fn tap_more_reveals_actions_and_close_offers_undo() {
+    let mut app = phone(43, 21);
+    tap(&mut app, MTarget::RowMore(Item::Pane(2)));
+    settle(&mut app);
+    let close = MTarget::RowAction(crate::mobile::MAction::ClosePane(2));
+    assert!(app.hits.rect_of(&m(close)).is_some());
+    tap(&mut app, close);
+    assert!(!app.root.leaves().contains(&2));
+    assert!(app.hits.rect_of(&m(MTarget::SnackUndo)).is_some());
+    tap(&mut app, MTarget::SnackUndo);
+    assert!(app.root.leaves().contains(&2));
+    assert!(app.mobile.snack.is_none());
+}
+
+#[test]
+fn release_off_target_cancels_tap() {
+    let mut app = phone(43, 21);
+    let fab = center(&app, &m(MTarget::Fab));
+    mouse(&mut app, LEFT, fab);
+    mouse(&mut app, UP, (1, 1));
+    assert_eq!(app.root.leaves().len(), 3);
+}
+
+#[test]
+fn wheel_is_damped_and_overscroll_refreshes() {
+    let mut app = phone(43, 10);
+    for _ in 0..5 {
+        tap(&mut app, MTarget::Fab);
+    }
+    let at = center(&app, &m(MTarget::Row(Item::Pane(1))));
+    for _ in 0..5 {
+        mouse(&mut app, MouseEventKind::ScrollDown, at);
+    }
+    assert_eq!(app.mobile.scroll, 1, "5 wheel events = 1 row");
+    for _ in 0..30 {
+        mouse(&mut app, MouseEventKind::ScrollDown, at);
+    }
+    assert_eq!(app.mobile.scroll, 8 - 4, "clamped to the last page");
+    for _ in 0..30 {
+        mouse(&mut app, MouseEventKind::ScrollUp, at);
+    }
+    assert_eq!(app.mobile.scroll, 0);
+    assert!(app.mobile.refreshing > 0, "overscroll at top refreshes");
+}
+
+#[test]
+fn sheet_scrim_grabber_and_items() {
+    let mut app = phone(43, 21);
+    tap(&mut app, MTarget::Overflow);
+    let body = app
+        .hits
+        .rect_of(&m(MTarget::Sheet(SheetHit::Body)))
+        .unwrap();
+    assert_eq!(body.bottom(), 21, "anchored to the bottom");
+    tap(&mut app, MTarget::Sheet(SheetHit::Grabber));
+    assert!(app.mobile.sheet.as_ref().unwrap().expanded);
+    mouse(&mut app, LEFT, (1, 0));
+    mouse(&mut app, UP, (1, 0));
+    assert!(app.mobile.sheet.is_none(), "scrim tap dismisses");
+    tap(&mut app, MTarget::Overflow);
+    tap(&mut app, MTarget::Sheet(SheetHit::Item(0)));
+    assert_eq!(app.root.leaves().len(), 4, "New pane");
+}
+
+#[test]
+fn real_drag_reveals_and_settles() {
+    let mut app = phone(43, 21);
+    let row = app.hits.rect_of(&m(MTarget::Row(Item::Pane(1)))).unwrap();
+    let y = row.y;
+    mouse(&mut app, LEFT, (30, y));
+    mouse(&mut app, DRAG, (22, y));
+    assert_eq!(app.mobile.reveal.unwrap().shown, 8);
+    mouse(&mut app, UP, (22, y));
+    assert_eq!(
+        app.mobile.reveal.unwrap().target,
+        14,
+        "past half settles open"
+    );
+    assert!(app.mobile.detail.is_none(), "a drag is not a tap");
+}
+
+#[test]
+fn row_tap_pushes_detail_and_back_pops() {
+    let mut app = phone(43, 21);
+    app.mode = Mode::Desk;
+    draw(&mut app, 43, 21);
+    tap(&mut app, MTarget::Row(Item::Win(2)));
+    assert_eq!(app.mobile.detail, Some(Item::Win(2)));
+    tap(
+        &mut app,
+        MTarget::Button(crate::mobile::MAction::CloseWin(2)),
+    );
+    assert_eq!(app.mobile.detail, None, "dead detail pops");
+    tap(&mut app, MTarget::SnackUndo);
+    assert!(app.desk.get(2).is_some());
+    tap(&mut app, MTarget::Row(Item::Win(1)));
+    tap(&mut app, MTarget::Back);
+    assert_eq!(app.mobile.detail, None);
+    tap(&mut app, MTarget::Tab(Mode::Tile));
+    assert_eq!(app.mode, Mode::Tile);
+}
+
+#[test]
+fn fab_lifts_above_snackbar_and_tiny_sizes_render() {
+    let mut app = phone(43, 21);
+    let before = app.hits.rect_of(&m(MTarget::Fab)).unwrap();
+    tap(&mut app, MTarget::Fab);
+    let after = app.hits.rect_of(&m(MTarget::Fab)).unwrap();
+    assert_eq!(after.y + 1, before.y);
+    for (w, h) in [(24, 6), (30, 8), (43, 21), (64, 40)] {
+        app.mobile.sheet = None;
+        draw(&mut app, w, h);
+        app.open_sheet("x".into(), vec![]);
+        draw(&mut app, w, h);
+    }
+}
+
+#[test]
+fn keyboard_paths() {
+    let mut app = phone(43, 21);
+    let k = |app: &mut App, code| app.on_key(KeyEvent::new(code, KeyModifiers::NONE));
+    k(&mut app, KeyCode::Down);
+    k(&mut app, KeyCode::Left);
+    assert_eq!(app.mobile.reveal.unwrap().item, Item::Pane(2));
+    k(&mut app, KeyCode::Esc);
+    assert_eq!(app.mobile.reveal.unwrap().target, 0);
+    k(&mut app, KeyCode::Char('m'));
+    assert!(app.mobile.sheet.is_some());
+    k(&mut app, KeyCode::Enter);
+    assert_eq!(app.mobile.detail, Some(Item::Pane(2)));
 }

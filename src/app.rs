@@ -10,6 +10,7 @@ use crate::{
     dialog::DialogButton,
     hitmap::HitMap,
     menu::{Menu, MenuAnchor, MenuHit, MenuItem},
+    mobile::{MTarget, Mobile},
     theme::Theme,
     tile::{self, Axis, Divider, Node, PaneId, Preset, SplitPath},
 };
@@ -40,6 +41,7 @@ pub enum Target {
     WinBtn(WinId, WinButton),
     Edge(WinId, Edges),
     TaskButton(WinId),
+    Mobile(MTarget),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -85,6 +87,9 @@ pub struct App {
     pub drag: Option<DividerDrag>,
     pub desk: Desk,
     pub win_drag: Option<WinDrag>,
+    pub mobile: Mobile,
+    /// Terminal size of the last frame; picks the mobile view (`mobile.rs`).
+    pub size: (u16, u16),
     pub hover: Option<Target>,
     pub hits: HitMap<Target>,
     pub theme: Theme,
@@ -112,6 +117,8 @@ impl App {
             drag: None,
             desk: Desk::demo(),
             win_drag: None,
+            mobile: Mobile::default(),
+            size: (80, 24),
             hover: None,
             hits: HitMap::default(),
             theme,
@@ -133,6 +140,7 @@ impl App {
         }
         self.drag = None;
         self.win_drag = None;
+        self.mobile.press = None;
     }
 
     // ---------------------------------------------------------------- keyboard
@@ -140,6 +148,12 @@ impl App {
     pub fn on_key(&mut self, key: KeyEvent) {
         if key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL) {
             self.quit = true;
+            return;
+        }
+        if self.is_mobile() && self.drag.is_none() && self.win_drag.is_none() {
+            // Overlays from the desktop view don't carry over into the mobile shell.
+            self.overlay = None;
+            self.mobile_key(key);
             return;
         }
         if let Some(drag) = self.drag.take() {
@@ -164,6 +178,7 @@ impl App {
             KeyCode::Char('q') => self.quit = true,
             KeyCode::F(1) => self.mode = Mode::Tile,
             KeyCode::F(2) => self.mode = Mode::Desk,
+            KeyCode::F(3) => self.mobile.force = true,
             _ if self.mode == Mode::Tile => self.tile_key(key),
             _ => self.desk_key(key),
         }
@@ -284,6 +299,11 @@ impl App {
 
     pub fn on_mouse(&mut self, m: MouseEvent) {
         let (x, y) = (m.column, m.row);
+        if self.is_mobile() && self.drag.is_none() && self.win_drag.is_none() {
+            self.overlay = None;
+            self.mobile_mouse(m);
+            return;
+        }
         // A drag session owns every mouse event until release (contracts C11).
         if let Some(drag) = &self.drag {
             match m.kind {
@@ -516,7 +536,7 @@ impl App {
         }
     }
 
-    fn close_pane(&mut self, id: PaneId) {
+    pub(crate) fn close_pane(&mut self, id: PaneId) {
         if self.root.remove(id) && self.focus == id {
             self.focus = self.root.leaves()[0];
         }

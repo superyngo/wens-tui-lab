@@ -5,6 +5,7 @@ mod dialog;
 mod geom;
 mod hitmap;
 mod menu;
+mod mobile;
 mod theme;
 mod tile;
 mod ui;
@@ -22,11 +23,12 @@ use ratatui::crossterm::{
 use app::{App, Mode};
 
 fn main() -> std::io::Result<()> {
-    let mode = match std::env::args().nth(1).as_deref() {
-        None | Some("tile") => Mode::Tile,
-        Some("desk") => Mode::Desk,
+    let (mode, force_mobile) = match std::env::args().nth(1).as_deref() {
+        None | Some("tile") => (Mode::Tile, false),
+        Some("desk") => (Mode::Desk, false),
+        Some("mobile") => (Mode::Tile, true),
         Some(other) => {
-            eprintln!("usage: wens-tui-lab [tile|desk]  (got `{other}`)");
+            eprintln!("usage: wens-tui-lab [tile|desk|mobile]  (got `{other}`)");
             std::process::exit(2);
         }
     };
@@ -38,7 +40,9 @@ fn main() -> std::io::Result<()> {
         hook(info);
     }));
     execute!(stdout(), EnableMouseCapture)?;
-    let result = run(&mut terminal, App::new(mode, theme::Theme::from_env()));
+    let mut app = App::new(mode, theme::Theme::from_env());
+    app.mobile.force = force_mobile;
+    let result = run(&mut terminal, app);
     execute!(stdout(), DisableMouseCapture)?;
     ratatui::restore();
     result
@@ -46,9 +50,16 @@ fn main() -> std::io::Result<()> {
 
 fn run(terminal: &mut ratatui::DefaultTerminal, mut app: App) -> std::io::Result<()> {
     while !app.quit {
+        let size = terminal.size()?;
+        app.size = (size.width, size.height);
         let mut hits = Default::default();
         terminal.draw(|frame| hits = ui::render(frame, &app))?;
         app.hits = hits;
+        // Animations and the snackbar timeout need ticks; otherwise block on input.
+        if app.wants_tick() && !event::poll(std::time::Duration::from_millis(100))? {
+            app.tick();
+            continue;
+        }
         match event::read()? {
             Event::Key(key) if key.kind != KeyEventKind::Release => app.on_key(key),
             Event::Mouse(mouse) => app.on_mouse(mouse),

@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### 2026-10-14
+
+- feat: mobile view for phone terminals (Termux first). It turns on at ≤ 64 columns, or with
+  `mobile` / F3. App bar with back and overflow, bottom tab bar, 2-row list rows with a ` ⋯ ` button
+  that reveals swipe actions (a real drag also works with a desktop mouse), bottom sheet with scrim
+  and a grabber detent, FAB, snackbar with undo instead of a confirm dialog, damped wheel scrolling,
+  and pull-to-refresh on overscroll. The pty driver gains `tap`, `wheel` and `resize` steps; `s5`
+  runs at 43×39 then 43×21.
+
 ### 2026-10-13
 
 - feat: desktop mode. Overlapping windows in z-order (click raises), title-bar move and edge or corner

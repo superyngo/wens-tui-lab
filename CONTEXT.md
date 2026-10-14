@@ -6,4 +6,6 @@ fix the skill.
 
 - Terms follow the skill: State / Geometry / Render / Input, frame hit map, overlay, drag session.
 - Plan and findings: `~/repos/wensdev/docs/tmp/claude-scratch/tui-demo-plan.md` (scratch).
-- Status: stage a+b (skeleton, tiling) and stage c (desktop windows) done.
+- Status: stage a+b (skeleton, tiling), stage c (desktop windows) and stage d (mobile view) done.
+- Mobile view targets Termux: tap = press+release, swipe = wheel burst, no drag/right-click/long-press
+  (skill contracts C12). On-device check by the user is still pending.

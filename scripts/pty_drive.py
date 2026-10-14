@@ -45,6 +45,17 @@ def run(args, steps, cols=80, rows=24, env_extra=None):
         elif step[0] == "mouse":  # (kind, button, x, y) 0-based cells
             _, b, x, y, up = step
             os.write(fd, f"\x1b[<{b};{x+1};{y+1}{'m' if up else 'M'}".encode())
+        elif step[0] == "tap":  # Termux tap: press + release on one cell
+            _, x, y = step
+            os.write(fd, f"\x1b[<0;{x+1};{y+1}M\x1b[<0;{x+1};{y+1}m".encode())
+        elif step[0] == "wheel":  # Termux swipe: a burst of wheel events (64 up, 65 down)
+            _, b, x, y, n = step
+            os.write(fd, f"\x1b[<{b};{x+1};{y+1}M".encode() * n)
+        elif step[0] == "resize":  # e.g. soft keyboard opening on a phone
+            _, cols, rows = step
+            fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
+            screen.resize(rows, cols)
+            os.kill(pid, __import__("signal").SIGWINCH)
         pump()
     os.write(fd, b"\x1b"); pump(0.2); os.write(fd, b"q"); pump(0.3)
     done, _ = os.waitpid(pid, os.WNOHANG)
