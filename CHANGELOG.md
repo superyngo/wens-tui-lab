@@ -4,6 +4,7 @@
 
 ### 2026-10-14
 
+- docs: publish to GitHub (superyngo/wens-tui-lab); README links each mode to its tui-components skill specs.
 - feat(mobile): finger-sized tap targets, at least 2 rows × 5 columns everywhere. The app bar
   (title + rule), tab bar (icon over label) and snackbar are 2 rows tall; `‹` `⋮` `⋯` are 5 columns
   wide; bottom sheet grabber, items and Cancel are 2 rows, and the half detent is 2/3 of the

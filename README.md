@@ -48,3 +48,17 @@ release, like Termux), `wheel` (a burst, like a Termux swipe), `resize` (like th
 opening), `shot`. Known emulator limitation: if a wide glyph is partly overwritten, pyte leaves
 orphaned continuation cells, which the dump shows as `?`. Real terminals clear both halves, and the
 `TestBackend` buffer is clean.
+
+## Skill reference
+
+This repo is the worked example for the [`tui-components`](https://github.com/superyngo/wensdev/tree/main/skills/tui-components)
+skill ([SKILL.md](https://github.com/superyngo/wensdev/blob/main/skills/tui-components/SKILL.md)). The specs each mode exercises:
+
+| Mode | Specs |
+|---|---|
+| tile | [split-panes](https://github.com/superyngo/wensdev/blob/main/skills/tui-components/references/components/split-panes.md), [menu-dropdown](https://github.com/superyngo/wensdev/blob/main/skills/tui-components/references/components/menu-dropdown.md), [modal-dialog](https://github.com/superyngo/wensdev/blob/main/skills/tui-components/references/components/modal-dialog.md) |
+| desk | [floating-windows](https://github.com/superyngo/wensdev/blob/main/skills/tui-components/references/components/floating-windows.md), [menu-dropdown](https://github.com/superyngo/wensdev/blob/main/skills/tui-components/references/components/menu-dropdown.md) |
+| mobile | [mobile-shell](https://github.com/superyngo/wensdev/blob/main/skills/tui-components/references/components/mobile-shell.md), [bottom-sheet](https://github.com/superyngo/wensdev/blob/main/skills/tui-components/references/components/bottom-sheet.md), [swipe-actions](https://github.com/superyngo/wensdev/blob/main/skills/tui-components/references/components/swipe-actions.md) |
+
+All modes follow [contracts.md](https://github.com/superyngo/wensdev/blob/main/skills/tui-components/references/contracts.md): frame hit map, overlay stack, CJK width,
+drag sessions (C11), and touch input (C12).

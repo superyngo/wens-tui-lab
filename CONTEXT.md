@@ -9,3 +9,4 @@ fix the skill.
 - Status: stage a+b (skeleton, tiling), stage c (desktop windows) and stage d (mobile view) done.
 - Mobile view targets Termux: tap = press+release, swipe = wheel burst, no drag/right-click/long-press
   (skill contracts C12). Tap targets are at least 2 rows × 5 cols. Verified on a Termux device by the user (2026-10-14).
+- Remote: github.com/superyngo/wens-tui-lab (public, no CI/release workflow).
