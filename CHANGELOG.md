@@ -4,6 +4,10 @@
 
 ### 2026-10-14
 
+- feat(mobile): finger-sized tap targets, at least 2 rows × 5 columns everywhere. The app bar
+  (title + rule), tab bar (icon over label) and snackbar are 2 rows tall; `‹` `⋮` `⋯` are 5 columns
+  wide; bottom sheet grabber, items and Cancel are 2 rows, and the half detent is 2/3 of the
+  height. A new test walks the hit map at 43×39 and 43×21.
 - feat: mobile view for phone terminals (Termux first). It turns on at ≤ 64 columns, or with
   `mobile` / F3. App bar with back and overflow, bottom tab bar, 2-row list rows with a ` ⋯ ` button
   that reveals swipe actions (a real drag also works with a desktop mouse), bottom sheet with scrim

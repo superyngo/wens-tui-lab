@@ -8,4 +8,4 @@ fix the skill.
 - Plan and findings: `~/repos/wensdev/docs/tmp/claude-scratch/tui-demo-plan.md` (scratch).
 - Status: stage a+b (skeleton, tiling), stage c (desktop windows) and stage d (mobile view) done.
 - Mobile view targets Termux: tap = press+release, swipe = wheel burst, no drag/right-click/long-press
-  (skill contracts C12). On-device check by the user is still pending.
+  (skill contracts C12). Tap targets are at least 2 rows × 5 cols (user feedback from the device).

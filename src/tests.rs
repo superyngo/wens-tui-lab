@@ -475,7 +475,8 @@ fn wheel_is_damped_and_overscroll_refreshes() {
     for _ in 0..30 {
         mouse(&mut app, MouseEventKind::ScrollDown, at);
     }
-    assert_eq!(app.mobile.scroll, 8 - 4, "clamped to the last page");
+    // 10 rows - 4 chrome = 6 → 3 visible rows.
+    assert_eq!(app.mobile.scroll, 8 - 3, "clamped to the last page");
     for _ in 0..30 {
         mouse(&mut app, MouseEventKind::ScrollUp, at);
     }
@@ -546,7 +547,7 @@ fn fab_lifts_above_snackbar_and_tiny_sizes_render() {
     let before = app.hits.rect_of(&m(MTarget::Fab)).unwrap();
     tap(&mut app, MTarget::Fab);
     let after = app.hits.rect_of(&m(MTarget::Fab)).unwrap();
-    assert_eq!(after.y + 1, before.y);
+    assert_eq!(after.y + 2, before.y, "lifted by the 2-row snackbar");
     for (w, h) in [(24, 6), (30, 8), (43, 21), (64, 40)] {
         app.mobile.sheet = None;
         draw(&mut app, w, h);
@@ -568,4 +569,36 @@ fn keyboard_paths() {
     assert!(app.mobile.sheet.is_some());
     k(&mut app, KeyCode::Enter);
     assert_eq!(app.mobile.detail, Some(Item::Pane(2)));
+}
+
+/// Every mobile tap target is finger-sized: at least 2 rows by 5 columns.
+fn assert_touch_sized(app: &App, what: &str) {
+    for (r, t) in app.hits.entries() {
+        if let Target::Mobile(_) = t {
+            assert!(r.height >= 2 && r.width >= 5, "{what}: {t:?} is {r:?}");
+        }
+    }
+}
+
+#[test]
+fn every_mobile_target_is_at_least_two_rows() {
+    for h in [39, 21] {
+        let mut app = phone(43, h);
+        assert_touch_sized(&app, "list");
+        let first = app.items()[0];
+        tap(&mut app, MTarget::RowMore(first));
+        settle(&mut app);
+        assert_touch_sized(&app, "revealed");
+        tap(&mut app, MTarget::Overflow);
+        assert_touch_sized(&app, "sheet");
+        tap(&mut app, MTarget::Sheet(SheetHit::Grabber));
+        assert_touch_sized(&app, "sheet expanded");
+        tap(&mut app, MTarget::Sheet(SheetHit::Cancel));
+        key(&mut app, KeyCode::Char('x'));
+        assert!(app.mobile.snack.is_some());
+        assert_touch_sized(&app, "snackbar");
+        let first = app.items()[0];
+        tap(&mut app, MTarget::Row(first));
+        assert_touch_sized(&app, "detail");
+    }
 }

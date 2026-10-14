@@ -30,6 +30,11 @@ pub const WHEEL_PER_ROW: i16 = 3;
 pub const PULL_TRIGGER: u8 = 6;
 /// List rows are two lines tall: title + subtitle, comfortable for a thumb.
 pub const ROW_H: u16 = 2;
+/// Minimum tap target: 2 rows tall (a fingertip), 5 cols wide (cells are ~half as wide as tall).
+pub const TOUCH_H: u16 = 2;
+pub const TOUCH_W: u16 = 5;
+/// App bar + tab bar rows.
+const CHROME_H: u16 = 2 * TOUCH_H;
 /// Width of one revealed row action.
 pub const ACTION_W: u16 = 7;
 /// Cells per animation tick when a row's actions slide in or out.
@@ -228,12 +233,12 @@ impl App {
 
     /// List rows that fit between the app bar and the tab bar.
     fn visible_rows(&self) -> usize {
-        usize::from((self.size.1.saturating_sub(2) / ROW_H).max(1))
+        usize::from((self.size.1.saturating_sub(CHROME_H) / ROW_H).max(1))
     }
 
     fn keep_selected_visible(&mut self) {
         let m = &mut self.mobile;
-        let visible = usize::from((self.size.1.saturating_sub(2) / ROW_H).max(1));
+        let visible = usize::from((self.size.1.saturating_sub(CHROME_H) / ROW_H).max(1));
         if m.selected < m.scroll {
             m.scroll = m.selected;
         } else if m.selected >= m.scroll + visible {
@@ -780,22 +785,37 @@ pub fn render(buf: &mut Buffer, area: Rect, app: &App, hits: &mut HitMap<Target>
     let push = |hits: &mut HitMap<Target>, r: Rect, mt| hits.push(r, Target::Mobile(mt));
     buf.set_style(area, t.text());
 
-    // App bar (1 row): back, title, overflow.
-    let bar = Rect::new(area.x, area.y, area.width, 1);
+    // App bar (2 rows: title + rule): back, title, overflow.
+    let bar = Rect::new(area.x, area.y, area.width, TOUCH_H.min(area.height));
     buf.set_style(bar, t.panel());
+    if area.height > 1 {
+        put(
+            buf,
+            area.x,
+            area.y + 1,
+            area.width,
+            &"─".repeat(usize::from(area.width)),
+            t.muted().bg(t.panel_bg),
+        );
+    }
     let mut title_x = area.x + 1;
     if m.detail.is_some() {
-        let back = Rect::new(area.x, area.y, 3, 1);
-        put(buf, back.x, back.y, 3, " ‹ ", t.accent());
+        let back = Rect::new(area.x, area.y, TOUCH_W, bar.height);
+        put(buf, back.x, back.y, TOUCH_W, "  ‹  ", t.accent());
         push(hits, back, MTarget::Back);
-        title_x = area.x + 4;
+        title_x = area.x + TOUCH_W + 1;
     }
     let title = match m.detail {
         Some(item) => app.item_title(item),
         None if app.mode == Mode::Tile => "Panes".into(),
         None => "Windows".into(),
     };
-    let more = Rect::new(area.right().saturating_sub(3), area.y, 3, 1);
+    let more = Rect::new(
+        area.right().saturating_sub(TOUCH_W),
+        area.y,
+        TOUCH_W,
+        bar.height,
+    );
     put(
         buf,
         title_x,
@@ -804,41 +824,46 @@ pub fn render(buf: &mut Buffer, area: Rect, app: &App, hits: &mut HitMap<Target>
         &title,
         t.panel().add_modifier(Modifier::BOLD),
     );
-    put(buf, more.x, more.y, 3, " ⋮ ", t.accent());
+    put(buf, more.x, more.y, TOUCH_W, "  ⋮  ", t.accent());
     push(hits, more, MTarget::Overflow);
 
-    // Tab bar (1 row): replaces F1/F2 on touch.
-    let tabs = Rect::new(area.x, area.bottom() - 1, area.width, 1);
+    // Tab bar (2 rows: icon over label): replaces F1/F2 on touch.
+    let th = TOUCH_H.min(area.height);
+    let tabs = Rect::new(area.x, area.bottom() - th, area.width, th);
     let half = area.width / 2;
-    for (i, (mode, label)) in [(Mode::Tile, "▦ Panes"), (Mode::Desk, "❐ Windows")]
+    for (i, (mode, icon, label)) in [(Mode::Tile, "▦", "Panes"), (Mode::Desk, "❐", "Windows")]
         .into_iter()
         .enumerate()
     {
         let x = tabs.x + i as u16 * half;
         let w = if i == 0 { half } else { area.width - half };
-        let r = Rect::new(x, tabs.y, w, 1);
+        let r = Rect::new(x, tabs.y, w, th);
         let style = if app.mode == mode {
             t.focus()
         } else {
             t.selection()
         };
-        let pad = w.saturating_sub(text_width(label)) / 2;
-        put(
-            buf,
-            x,
-            tabs.y,
-            w,
-            &format!("{}{label}", " ".repeat(usize::from(pad))),
-            style,
-        );
+        buf.set_style(r, style);
+        let lines: &[&str] = if th > 1 { &[icon, label] } else { &[label] };
+        for (dy, text) in lines.iter().enumerate() {
+            let pad = w.saturating_sub(text_width(text)) / 2;
+            put(
+                buf,
+                x,
+                tabs.y + dy as u16,
+                w,
+                &format!("{}{text}", " ".repeat(usize::from(pad))),
+                style,
+            );
+        }
         push(hits, r, MTarget::Tab(mode));
     }
 
     let body = Rect::new(
         area.x,
-        area.y + 1,
+        area.y + TOUCH_H.min(area.height),
         area.width,
-        area.height.saturating_sub(2),
+        area.height.saturating_sub(CHROME_H),
     );
     push(hits, body, MTarget::Content);
     match m.detail {
@@ -848,19 +873,20 @@ pub fn render(buf: &mut Buffer, area: Rect, app: &App, hits: &mut HitMap<Target>
 
     // Snackbar sits just above the tab bar; the FAB moves up to make room (render_list).
     if let Some(snack) = &m.snack
-        && body.height > 0
+        && body.height >= TOUCH_H
     {
-        let r = Rect::new(area.x, body.bottom() - 1, area.width, 1);
+        let r = Rect::new(area.x, body.bottom() - TOUCH_H, area.width, TOUCH_H);
         let style = Style::new().fg(t.panel_bg).bg(t.text);
         let style = if t.no_color {
             Style::new().add_modifier(Modifier::REVERSED)
         } else {
             style
         };
+        buf.set_style(r, style);
         put(buf, r.x, r.y, r.width, &format!(" {}", snack.text), style);
         push(hits, r, MTarget::Snack);
         if snack.undo.is_some() && r.width > 12 {
-            let undo = Rect::new(r.right() - 7, r.y, 7, 1);
+            let undo = Rect::new(r.right() - 7, r.y, 7, TOUCH_H);
             put(
                 buf,
                 undo.x,
@@ -928,7 +954,7 @@ fn render_list(buf: &mut Buffer, body: Rect, app: &App, hits: &mut HitMap<Target
     }
 
     // FAB: bottom-right, above the snackbar when one is showing.
-    let lift = u16::from(m.snack.is_some());
+    let lift = if m.snack.is_some() { TOUCH_H } else { 0 };
     if body.height >= 3 + lift && body.width >= 9 {
         let fab = Rect::new(body.right() - 8, body.bottom() - 3 - lift, 7, 3);
         ratatui::widgets::Widget::render(ratatui::widgets::Clear, fab, buf);
@@ -959,7 +985,7 @@ fn push_row(
     // Content shifts left by the revealed width; container pushed first (C2).
     hits.push(r, Target::Mobile(MTarget::Row(item)));
     let content_w = r.width.saturating_sub(shown);
-    let text_w = content_w.saturating_sub(4);
+    let text_w = content_w.saturating_sub(TOUCH_W + 1);
     put(
         buf,
         r.x + 1,
@@ -976,9 +1002,9 @@ fn push_row(
         &app.item_subtitle(item),
         base.patch(t.muted()).bg(base.bg.unwrap_or(t.panel_bg)),
     );
-    if shown == 0 || content_w >= 3 {
-        let more = Rect::new(r.x + content_w.saturating_sub(3), r.y, 3, ROW_H);
-        put(buf, more.x, more.y, 3, " ⋯ ", t.accent());
+    if shown == 0 || content_w >= TOUCH_W {
+        let more = Rect::new(r.x + content_w.saturating_sub(TOUCH_W), r.y, TOUCH_W, ROW_H);
+        put(buf, more.x, more.y, TOUCH_W, "  ⋯  ", t.accent());
         hits.push(more, Target::Mobile(MTarget::RowMore(item)));
     }
     // Action strip slides in from the right edge.
@@ -1044,15 +1070,17 @@ fn render_sheet(buf: &mut Buffer, area: Rect, app: &App, sheet: &Sheet, hits: &m
     // Scrim: everything behind dims and a tap there dismisses.
     dialog::dim(buf, area);
     hits.push(area, Target::Mobile(MTarget::Sheet(SheetHit::Scrim)));
-    let row_h = |it: &SheetItem| if it.action.destructive() { 2 } else { 1 };
+    let row_h = |_: &SheetItem| TOUCH_H;
     let content: u16 = sheet.items.iter().map(row_h).sum();
     let max = if sheet.expanded {
         area.height.saturating_sub(1)
     } else {
-        (area.height / 2).max(4)
+        // Half detent: 2/3 so a 2-row-item action sheet fits with the keyboard open.
+        (area.height * 2 / 3).max(7)
     };
-    let h = (content + 3).min(max).min(area.height);
-    if h < 3 {
+    // Grabber (2) + title (1) + items + Cancel (2).
+    let h = (content + 2 * TOUCH_H + 1).min(max).min(area.height);
+    if h < 2 * TOUCH_H + 1 {
         return;
     }
     let r = Rect::new(area.x, area.bottom() - h, area.width, h);
@@ -1060,7 +1088,7 @@ fn render_sheet(buf: &mut Buffer, area: Rect, app: &App, sheet: &Sheet, hits: &m
     buf.set_style(r, t.panel());
     hits.push(r, Target::Mobile(MTarget::Sheet(SheetHit::Body)));
     // Grabber row: the handle shows the sheet can grow; tapping it toggles the detent.
-    let grab = Rect::new(r.x, r.y, r.width, 1);
+    let grab = Rect::new(r.x, r.y, r.width, TOUCH_H);
     put(
         buf,
         r.x,
@@ -1082,13 +1110,13 @@ fn render_sheet(buf: &mut Buffer, area: Rect, app: &App, sheet: &Sheet, hits: &m
     put(
         buf,
         r.x + 1,
-        r.y + 1,
+        r.y + TOUCH_H,
         r.width.saturating_sub(2),
         &sheet.title,
         t.muted().bg(t.panel_bg),
     );
-    let mut y = r.y + 2;
-    let end = r.bottom() - 1;
+    let mut y = r.y + TOUCH_H + 1;
+    let end = r.bottom() - TOUCH_H;
     for (i, item) in sheet.items.iter().enumerate().skip(sheet.scroll) {
         let ih = row_h(item);
         if y + ih > end {
@@ -1113,7 +1141,7 @@ fn render_sheet(buf: &mut Buffer, area: Rect, app: &App, sheet: &Sheet, hits: &m
         hits.push(row, Target::Mobile(MTarget::Sheet(SheetHit::Item(i))));
         y += ih;
     }
-    let cancel = Rect::new(r.x, end, r.width, 1);
+    let cancel = Rect::new(r.x, end, r.width, TOUCH_H);
     let pad = r.width.saturating_sub(6) / 2;
     put(
         buf,

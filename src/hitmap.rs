@@ -33,6 +33,11 @@ impl<T: Clone> HitMap<T> {
             .map(|(_, target)| target.clone())
     }
 
+    #[cfg(test)]
+    pub fn entries(&self) -> &[(Rect, T)] {
+        &self.entries
+    }
+
     pub fn rect_of(&self, target: &T) -> Option<Rect>
     where
         T: PartialEq,
