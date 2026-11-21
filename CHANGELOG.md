@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### 2026-11-21
+
+- docs: lay down the repo-docs skeleton (`docs/reference/glossary.md` linking the `tui-components`
+  skill's vocabulary, `adr/`, `spec/`, `plan/`, `debug/`, `audit/`, `memo/` index stubs, empty
+  `docs/plan/BACKLOG.md`); `CONTEXT.md` rewritten as the folder-table index with a `Profile: dev`
+  line and repointed to the plan/findings now frozen in `wensdev`; `.gitignore` narrowed to
+  `docs/tmp/*-scratch/`; README Modes table's broken `mobile` row fixed.
+
 ### 2026-10-14
 
 - docs: publish to GitHub (superyngo/wens-tui-lab); README links each mode to its tui-components skill specs.

@@ -16,7 +16,6 @@ cargo run -- mobile  # phone view, forced (it also turns on by itself at ≤ 64 
 |---|---|
 | `tile` (F1) | A split-tree workspace. You can drag the dividers, pick a preset layout from the Layout dialog (`L`), split a pane (`\|` / `-`) and close a pane (`x`, asks for confirmation) |
 | `desk` (F2) | Overlapping windows: click raises, drag the title bar to move, drag an edge or corner to resize. Edges snap to a hidden 12×6 grid that shows only while dragging. Drag to the left or right edge to snap to that half, or to the top edge to maximize. Esc cancels a drag. Title-bar buttons `_ □ ×` and a taskbar. Keys: arrows move and Shift+arrows resize, one grid cell per press. `n` new, `t` tile, `c` cascade, `+`/`-` maximize/minimize |
-
 | mobile (≤ 64 cols, F3, or `mobile`) | The phone-terminal shell over the same panes and windows. App bar with ` ‹ ` back and ` ⋮ ` overflow, a bottom tab bar (Panes / Windows) and 2-row list rows. Every tap target is at least 2 rows × 5 columns (finger-sized). Tap ` ⋯ ` (or `←`) to reveal row actions; on a desktop mouse you can also drag a row left. Actions open in a bottom sheet (tap the grabber to expand). Tap the FAB `+` to add. Closing acts at once and shows a snackbar with UNDO. Swiping up at the top of the list refreshes. Built for Termux: every action is a tap target, and a swipe is treated as wheel events |
 
 Right-click opens a context menu for whatever is under the pointer: a pane, a divider, a window, the
