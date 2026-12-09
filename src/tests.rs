@@ -602,3 +602,389 @@ fn every_mobile_target_is_at_least_two_rows() {
         assert_touch_sized(&app, "detail");
     }
 }
+
+// ----------------------------------------------------------------- gallery
+
+use crate::gallery::{GTarget, MENU_PAGE, MODAL_PAGE, Prefs};
+use crate::sidebar::{MIN_MAIN, RAIL_WIDTH};
+
+fn gallery(w: u16, h: u16) -> App {
+    gallery_with(Theme::dark(), w, h)
+}
+
+fn gallery_with(theme: Theme, w: u16, h: u16) -> App {
+    let mut app = App::new(Mode::Gallery, theme);
+    draw(&mut app, w, h);
+    app
+}
+
+fn gt(target: GTarget) -> Target {
+    Target::Gallery(target)
+}
+
+fn rect(app: &App, target: &Target) -> Rect {
+    app.hits
+        .rect_of(target)
+        .unwrap_or_else(|| panic!("{target:?} not in hit map"))
+}
+
+fn divider(app: &App) -> Rect {
+    app.hits
+        .entries()
+        .iter()
+        .find_map(|(r, t)| matches!(t, Target::Gallery(GTarget::Divider(_))).then_some(*r))
+        .expect("divider in hit map")
+}
+
+fn divider_target(app: &App) -> Target {
+    app.hits
+        .entries()
+        .iter()
+        .find_map(|(_, t)| matches!(t, Target::Gallery(GTarget::Divider(_))).then(|| t.clone()))
+        .expect("divider in hit map")
+}
+
+fn style_at(term: &Terminal<TestBackend>, r: Rect) -> ratatui::style::Style {
+    term.backend().buffer()[(r.x, r.y)].style()
+}
+
+fn row_text(term: &Terminal<TestBackend>, r: Rect) -> String {
+    // Skip the continuation cell each wide glyph occupies.
+    let buf = term.backend().buffer();
+    let (mut row, mut x) = (String::new(), r.x);
+    while x < r.right() {
+        let sym = buf[(x, r.y)].symbol();
+        row.push_str(sym);
+        x += unicode_width::UnicodeWidthStr::width(sym).max(1) as u16;
+    }
+    row
+}
+
+fn ctrl(app: &mut App, c: char) {
+    app.on_key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL));
+    let (w, h) = app.size;
+    draw(app, w, h);
+}
+
+#[test]
+fn collapsed_sidebar_is_the_rail_and_rail_rows_navigate() {
+    // Below 65 columns the lab switches to the mobile view, so the automatic rail at 30
+    // columns is checked on the layout (sidebar::tests); here the rail comes from ctrl-b.
+    let mut app = gallery(80, 12);
+    ctrl(&mut app, 'b');
+    let page0 = rect(&app, &gt(GTarget::Page(0)));
+    assert_eq!(page0.width, RAIL_WIDTH);
+    assert!(
+        app.hits
+            .entries()
+            .iter()
+            .all(|(_, t)| !matches!(t, Target::Gallery(GTarget::Divider(_))))
+    );
+    let at = center(&app, &gt(GTarget::Page(4)));
+    mouse(&mut app, LEFT, at);
+    assert_eq!(app.gallery.active, 4, "rail rows carry the row targets");
+    let open = center(&app, &gt(GTarget::Rail));
+    mouse(&mut app, LEFT, open);
+    assert_eq!(divider(&app).x, crate::sidebar::DEFAULT_WIDTH);
+}
+
+#[test]
+fn sidebar_divider_drag_stops_at_min_main_and_esc_restores() {
+    let mut app = gallery(80, 24);
+    let start = center(&app, &divider_target(&app));
+    mouse(&mut app, LEFT, start);
+    mouse(&mut app, DRAG, (79, 5));
+    assert_eq!(divider(&app).x, 80 - 1 - MIN_MAIN);
+    mouse(&mut app, DRAG, (30, 5));
+    assert_eq!(divider(&app).x, 30, "live while dragging, off the divider");
+    key(&mut app, KeyCode::Esc);
+    assert_eq!(divider(&app).x, crate::sidebar::DEFAULT_WIDTH);
+    let start = center(&app, &divider_target(&app));
+    mouse(&mut app, LEFT, start);
+    mouse(&mut app, DRAG, (40, 5));
+    mouse(&mut app, UP, (40, 5));
+    assert!(app.gallery.drag.is_none());
+    assert_eq!(app.gallery.sidebar.width, 40);
+}
+
+#[test]
+fn cursor_active_and_hover_rows_are_distinct_with_and_without_color() {
+    for theme in [Theme::dark(), Theme::mono()] {
+        let mut app = gallery_with(theme, 80, 24);
+        key(&mut app, KeyCode::Down); // cursor on 1, active stays 0
+        let hover = center(&app, &gt(GTarget::Page(2)));
+        mouse(&mut app, MouseEventKind::Moved, hover);
+        let term = draw(&mut app, 80, 24);
+        let s = |i| style_at(&term, rect(&app, &gt(GTarget::Page(i))));
+        let (active, cursor, hovered, plain) = (s(0), s(1), s(2), s(3));
+        let all = [active, cursor, hovered, plain];
+        for i in 0..all.len() {
+            for j in i + 1..all.len() {
+                assert_ne!(
+                    all[i], all[j],
+                    "no_color={} rows {i} and {j}",
+                    app.theme.no_color
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn esc_returns_the_cursor_to_the_active_row() {
+    let mut app = gallery(80, 24);
+    key(&mut app, KeyCode::Down);
+    key(&mut app, KeyCode::Enter);
+    assert_eq!(app.gallery.active, 1);
+    assert!(!app.gallery.navigating, "enter focuses the main area");
+    key(&mut app, KeyCode::Tab);
+    key(&mut app, KeyCode::End);
+    assert_eq!(app.gallery.cursor, crate::gallery::PAGES.len() - 1);
+    key(&mut app, KeyCode::Esc);
+    assert_eq!(app.gallery.cursor, 1);
+    assert_eq!(app.gallery.active, 1);
+}
+
+#[test]
+fn width_split_collapsed_and_tree_survive_a_restart() {
+    let mut app = gallery(80, 24);
+    let start = center(&app, &divider_target(&app));
+    mouse(&mut app, LEFT, start);
+    mouse(&mut app, DRAG, (33, 5));
+    mouse(&mut app, UP, (33, 5));
+    let split = app
+        .hits
+        .entries()
+        .iter()
+        .find_map(|(r, t)| {
+            matches!(t, Target::Gallery(GTarget::SectionDivider(_))).then(|| (*r, t.clone()))
+        })
+        .unwrap();
+    mouse(&mut app, LEFT, (split.0.x + 2, split.0.y));
+    mouse(&mut app, DRAG, (split.0.x + 2, 15));
+    mouse(&mut app, UP, (split.0.x + 2, 15));
+    let at = center(&app, &gt(GTarget::TreeToggle("src".into())));
+    mouse(&mut app, LEFT, at);
+    ctrl(&mut app, 'b');
+    let text = app.gallery.prefs().to_text();
+    assert!(text.contains("tree_collapsed=src\n"), "{text}");
+
+    let mut restarted = App::new(Mode::Gallery, Theme::dark());
+    restarted.gallery.apply(&Prefs::parse(&text));
+    assert_eq!(restarted.gallery.prefs(), app.gallery.prefs());
+    assert!(restarted.gallery.sidebar.collapsed);
+    ctrl(&mut restarted, 'b');
+    draw(&mut restarted, 80, 24);
+    assert_eq!(divider(&restarted).x, 33);
+    assert_eq!(rect(&restarted, &split.1).y, 15);
+    assert_eq!(Prefs::parse("width=x\nsplit=nope\njunk"), Prefs::parse(""));
+}
+
+#[test]
+fn six_rows_tall_renders_only_the_first_section() {
+    for h in [7, 6, 0, 1] {
+        let app = gallery(80, h);
+        assert!(
+            app.hits.rect_of(&gt(GTarget::Section(1))).is_none(),
+            "h={h}"
+        );
+    }
+    let app = gallery(80, 7); // 6 work rows + bar
+    assert!(app.hits.rect_of(&gt(GTarget::Section(0))).is_some());
+}
+
+#[test]
+fn tree_glyph_toggles_and_label_only_focuses() {
+    let mut app = gallery(80, 30);
+    let label = rect(&app, &gt(GTarget::TreeRow("docs".into())));
+    mouse(&mut app, LEFT, (label.x + 6, label.y));
+    assert_eq!(app.gallery.tree.focused.as_deref(), Some("docs"));
+    assert!(
+        app.gallery.tree.collapsed.is_empty(),
+        "label click only focuses"
+    );
+    let at = center(&app, &gt(GTarget::TreeToggle("docs".into())));
+    mouse(&mut app, LEFT, at);
+    assert!(app.gallery.tree.collapsed.contains("docs"));
+    assert!(
+        app.hits
+            .rect_of(&gt(GTarget::TreeRow("docs/README.md".into())))
+            .is_none()
+    );
+    let at = center(&app, &gt(GTarget::TreeToggle("docs".into())));
+    mouse(&mut app, LEFT, at);
+    assert!(app.gallery.tree.collapsed.is_empty(), "round trip");
+    assert!(
+        app.hits
+            .rect_of(&gt(GTarget::TreeRow("docs/README.md".into())))
+            .is_some()
+    );
+}
+
+#[test]
+fn mouse_collapse_keeps_the_focused_child_visible_and_rolls_up_status() {
+    let mut app = gallery(80, 30);
+    let child = center(&app, &gt(GTarget::TreeRow("src/widgets/dialog.rs".into())));
+    mouse(&mut app, LEFT, child);
+    let at = center(&app, &gt(GTarget::TreeToggle("src".into())));
+    mouse(&mut app, LEFT, at);
+    assert!(
+        app.hits
+            .rect_of(&gt(GTarget::TreeRow("src/widgets/dialog.rs".into())))
+            .is_some()
+    );
+    assert!(
+        app.hits
+            .rect_of(&gt(GTarget::TreeRow("src/main.rs".into())))
+            .is_none()
+    );
+    let term = draw(&mut app, 80, 30);
+    let src = rect(&app, &gt(GTarget::TreeRow("src".into())));
+    assert!(
+        row_text(&term, src).contains('✗'),
+        "collapsed parent shows its error child"
+    );
+}
+
+#[test]
+fn tree_keyboard_left_focuses_parent_then_collapses() {
+    let mut app = gallery(80, 30);
+    let child = center(&app, &gt(GTarget::TreeRow("src/app.rs".into())));
+    mouse(&mut app, LEFT, child);
+    key(&mut app, KeyCode::Left);
+    assert_eq!(app.gallery.tree.focused.as_deref(), Some("src"));
+    key(&mut app, KeyCode::Left);
+    assert!(app.gallery.tree.collapsed.contains("src"));
+    key(&mut app, KeyCode::Right);
+    key(&mut app, KeyCode::Right);
+    assert_eq!(app.gallery.tree.focused.as_deref(), Some("src/main.rs"));
+}
+
+fn on_page(page: usize) -> App {
+    let mut app = gallery(80, 24);
+    let at = center(&app, &gt(GTarget::Page(page)));
+    mouse(&mut app, LEFT, at);
+    app
+}
+
+#[test]
+fn dropdown_on_the_last_row_opens_above_and_second_click_closes() {
+    let mut app = on_page(MENU_PAGE);
+    let trigger = rect(&app, &gt(GTarget::Dropdown));
+    assert!(trigger.y >= 21, "the trigger sits near the bottom");
+    let at = center(&app, &gt(GTarget::Dropdown));
+    mouse(&mut app, LEFT, at);
+    let body = rect(&app, &Target::Menu(MenuHit::Body));
+    assert!(
+        body.bottom() <= trigger.y,
+        "opens above: {body:?} vs {trigger:?}"
+    );
+    mouse(&mut app, LEFT, at);
+    assert!(app.overlay.is_none(), "second click on the trigger closes");
+    assert_eq!(app.gallery.choice, None);
+}
+
+#[test]
+fn dropdown_row_two_activates_and_disabled_row_is_muted() {
+    let mut app = on_page(MENU_PAGE);
+    key(&mut app, KeyCode::Char('o'));
+    key(&mut app, KeyCode::Up);
+    let Some(Overlay::Menu(menu)) = &app.overlay else {
+        panic!("menu open")
+    };
+    assert_eq!(
+        menu.highlighted, 3,
+        "up from the first wraps to the last enabled"
+    );
+    let term = draw(&mut app, 80, 24);
+    let disabled = rect(&app, &Target::Menu(MenuHit::Row(4)));
+    assert_eq!(
+        style_at(
+            &term,
+            Rect {
+                x: disabled.x + 1,
+                ..disabled
+            }
+        )
+        .fg,
+        Some(app.theme.muted)
+    );
+    let at = center(&app, &Target::Menu(MenuHit::Row(4)));
+    mouse(&mut app, LEFT, at);
+    assert!(app.overlay.is_some(), "a disabled row does nothing");
+    let at = center(&app, &Target::Menu(MenuHit::Row(2)));
+    mouse(&mut app, LEFT, at);
+    assert!(app.overlay.is_none());
+    assert_eq!(app.gallery.choice, Some(2));
+}
+
+#[test]
+fn dropdown_cjk_label_is_whole_and_the_border_intact() {
+    let mut app = on_page(MENU_PAGE);
+    key(&mut app, KeyCode::Char('o'));
+    let term = draw(&mut app, 80, 24);
+    let body = rect(&app, &Target::Menu(MenuHit::Body));
+    let row = rect(&app, &Target::Menu(MenuHit::Row(3)));
+    assert!(row_text(&term, row).contains("ＸＬ 特大"));
+    let buf = term.backend().buffer();
+    for y in body.top() + 1..body.bottom() - 1 {
+        assert_eq!(buf[(body.x, y)].symbol(), "│");
+        assert_eq!(buf[(body.right() - 1, y)].symbol(), "│");
+    }
+}
+
+#[test]
+fn info_dialog_scrolls_with_the_action_row_fixed_and_outside_click_closes() {
+    let mut app = on_page(MODAL_PAGE);
+    let at = center(&app, &gt(GTarget::OpenInfo));
+    mouse(&mut app, LEFT, at);
+    assert!(matches!(app.overlay, Some(Overlay::Info { scroll: 0 })));
+    let close = rect(&app, &Target::Button(DialogButton::Cancel));
+    let body = rect(&app, &Target::DialogBody);
+    let first_line = Rect::new(body.x + 2, body.y + 1, body.width - 4, 1);
+    let term = draw(&mut app, 80, 24);
+    assert!(row_text(&term, first_line).trim_start().starts_with("1."));
+    key(&mut app, KeyCode::PageDown);
+    key(&mut app, KeyCode::Down);
+    let term = draw(&mut app, 80, 24);
+    assert!(row_text(&term, first_line).trim_start().starts_with("12."));
+    key(&mut app, KeyCode::PageUp);
+    key(&mut app, KeyCode::End);
+    assert_eq!(
+        rect(&app, &Target::Button(DialogButton::Cancel)),
+        close,
+        "action row stays"
+    );
+    key(&mut app, KeyCode::Char('x'));
+    assert!(app.overlay.is_some(), "keys stay in the dialog");
+    mouse(&mut app, LEFT, (body.x + 3, body.y + 2));
+    assert!(app.overlay.is_some(), "click inside does nothing");
+    mouse(&mut app, LEFT, (0, 0));
+    assert!(
+        app.overlay.is_none(),
+        "click outside an info dialog closes it"
+    );
+    key(&mut app, KeyCode::Char('i'));
+    let at = center(&app, &Target::Button(DialogButton::Cancel));
+    mouse(&mut app, LEFT, at);
+    assert!(app.overlay.is_none(), "close button");
+}
+
+#[test]
+fn reload_in_another_order_keeps_collapsed_groups_and_focus() {
+    let mut app = gallery(80, 30);
+    let at = center(&app, &gt(GTarget::TreeToggle("docs".into())));
+    mouse(&mut app, LEFT, at);
+    let row = center(&app, &gt(GTarget::TreeRow("src/app.rs".into())));
+    mouse(&mut app, LEFT, row);
+    key(&mut app, KeyCode::Esc);
+    key(&mut app, KeyCode::Char('r'));
+    assert_eq!(app.gallery.roots[0].id, "Cargo.toml", "reordered");
+    assert!(app.gallery.tree.collapsed.contains("docs"));
+    assert!(
+        app.hits
+            .rect_of(&gt(GTarget::TreeRow("docs/README.md".into())))
+            .is_none()
+    );
+    assert_eq!(app.gallery.tree.focused.as_deref(), Some("src/app.rs"));
+}

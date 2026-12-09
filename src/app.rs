@@ -8,6 +8,7 @@ use crate::{
     desk::{Desk, Edges, WinButton, WinId},
     desk_input::{DeskAction, WinDrag},
     dialog::DialogButton,
+    gallery::{GAction, GTarget, Gallery},
     hitmap::HitMap,
     menu::{Menu, MenuAnchor, MenuHit, MenuItem},
     mobile::{MTarget, Mobile},
@@ -19,6 +20,7 @@ use crate::{
 pub enum Mode {
     Tile,
     Desk,
+    Gallery,
 }
 
 /// Everything clickable in a frame.
@@ -42,6 +44,7 @@ pub enum Target {
     Edge(WinId, Edges),
     TaskButton(WinId),
     Mobile(MTarget),
+    Gallery(GTarget),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -55,6 +58,7 @@ pub enum Action {
     Swap(SplitPath),
     Mode(Mode),
     Desk(DeskAction),
+    Gallery(GAction),
     Quit,
 }
 
@@ -68,6 +72,10 @@ pub enum Overlay {
     ConfirmClose {
         pane: PaneId,
         focused: DialogButton,
+    },
+    /// Info dialog (one 'close' button, mapped to Cancel) with scrolling content.
+    Info {
+        scroll: u16,
     },
 }
 
@@ -88,6 +96,7 @@ pub struct App {
     pub desk: Desk,
     pub win_drag: Option<WinDrag>,
     pub mobile: Mobile,
+    pub gallery: Gallery,
     /// Terminal size of the last frame; picks the mobile view (`mobile.rs`).
     pub size: (u16, u16),
     pub hover: Option<Target>,
@@ -118,6 +127,7 @@ impl App {
             desk: Desk::demo(),
             win_drag: None,
             mobile: Mobile::default(),
+            gallery: Gallery::default(),
             size: (80, 24),
             hover: None,
             hits: HitMap::default(),
@@ -140,6 +150,7 @@ impl App {
         }
         self.drag = None;
         self.win_drag = None;
+        self.gallery.drag = None;
         self.mobile.press = None;
     }
 
@@ -170,6 +181,14 @@ impl App {
             }
             return;
         }
+        if self.gallery.drag.is_some() {
+            if key.code == KeyCode::Esc {
+                self.cancel_gallery_drag();
+            } else {
+                self.gallery.drag = None;
+            }
+            return;
+        }
         if let Some(overlay) = self.overlay.take() {
             self.overlay_key(overlay, key);
             return;
@@ -179,7 +198,9 @@ impl App {
             KeyCode::F(1) => self.mode = Mode::Tile,
             KeyCode::F(2) => self.mode = Mode::Desk,
             KeyCode::F(3) => self.mobile.force = true,
+            KeyCode::F(4) => self.mode = Mode::Gallery,
             _ if self.mode == Mode::Tile => self.tile_key(key),
+            _ if self.mode == Mode::Gallery => self.gallery_key(key),
             _ => self.desk_key(key),
         }
     }
@@ -292,6 +313,20 @@ impl App {
                 }
                 _ => Some(Overlay::ConfirmClose { pane, focused }),
             },
+            Overlay::Info { scroll } => {
+                let last = crate::gallery::INFO_LINES as u16 - 1;
+                let scroll = match key.code {
+                    KeyCode::Esc | KeyCode::Enter => return,
+                    KeyCode::Up | KeyCode::Char('k') => scroll.saturating_sub(1),
+                    KeyCode::Down | KeyCode::Char('j') => (scroll + 1).min(last),
+                    KeyCode::PageUp => scroll.saturating_sub(10),
+                    KeyCode::PageDown => (scroll + 10).min(last),
+                    KeyCode::Home => 0,
+                    KeyCode::End => last,
+                    _ => scroll,
+                };
+                Some(Overlay::Info { scroll })
+            }
         };
     }
 
@@ -319,6 +354,10 @@ impl App {
         }
         if let Some(drag) = self.win_drag.take() {
             self.win_drag = self.continue_win_drag(drag, m.kind, x, y);
+            return;
+        }
+        if let Some(drag) = self.gallery.drag {
+            self.gallery_drag_mouse(drag, m.kind, x, y);
             return;
         }
         let hit = self.hits.hit(x, y);
@@ -357,6 +396,7 @@ impl App {
                 self.open_context(target, x, y)
             }
             (kind, Some(target)) if self.mode == Mode::Desk => self.desk_mouse(kind, target, x, y),
+            (kind, Some(Target::Gallery(target))) => self.gallery_mouse(kind, &target, y),
             _ => {}
         }
     }
@@ -373,6 +413,8 @@ impl App {
         let right = kind == MouseEventKind::Down(MouseButton::Right);
         self.overlay = match overlay {
             Overlay::Menu(mut menu) => match (kind, hit) {
+                // Second click on the trigger closes (`ui.toggle-close`).
+                (_, Some(Target::Gallery(GTarget::Dropdown))) if left => None,
                 (MouseEventKind::ScrollUp, Some(Target::Menu(_))) => {
                     menu.step(-1);
                     Some(Overlay::Menu(menu))
@@ -436,6 +478,13 @@ impl App {
                 // Click outside a confirm does nothing (modal-dialog spec).
                 _ => Some(Overlay::ConfirmClose { pane, focused }),
             },
+            Overlay::Info { scroll } => match hit {
+                Some(Target::Button(DialogButton::Cancel)) if left => None,
+                Some(Target::DialogBody) => Some(Overlay::Info { scroll }),
+                // Click outside an info dialog closes it (modal-dialog spec).
+                _ if left || right => None,
+                _ => Some(Overlay::Info { scroll }),
+            },
         };
     }
 
@@ -477,6 +526,8 @@ impl App {
                         .enabled(self.mode != Mode::Tile),
                     MenuItem::new("Desktop", "F2", Action::Mode(Mode::Desk))
                         .enabled(self.mode != Mode::Desk),
+                    MenuItem::new("Gallery", "F4", Action::Mode(Mode::Gallery))
+                        .enabled(self.mode != Mode::Gallery),
                     MenuItem::new("Layout…", "L", Action::OpenLayout)
                         .enabled(self.mode == Mode::Tile),
                     MenuItem::new("Quit", "q", Action::Quit),
@@ -532,6 +583,7 @@ impl App {
             Action::Swap(path) => self.root.swap(&path),
             Action::Mode(mode) => self.mode = mode,
             Action::Desk(action) => self.desk_perform(action),
+            Action::Gallery(action) => self.gallery_perform(action),
             Action::Quit => self.quit = true,
         }
     }

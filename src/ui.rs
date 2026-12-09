@@ -44,6 +44,7 @@ pub fn render(frame: &mut Frame, app: &App) -> HitMap<Target> {
     match app.mode {
         Mode::Tile => render_tiles(buf, work, app, &mut hits),
         Mode::Desk => render_desk(buf, work, app, &mut hits),
+        Mode::Gallery => crate::gallery::render(buf, work, app, &mut hits),
     }
     render_bar(buf, bar, app, &mut hits);
     match &app.overlay {
@@ -58,6 +59,7 @@ pub fn render(frame: &mut Frame, app: &App) -> HitMap<Target> {
         Some(Overlay::ConfirmClose { pane, focused }) => {
             render_confirm(buf, area, app, *pane, *focused, &mut hits)
         }
+        Some(Overlay::Info { scroll }) => render_info(buf, area, app, *scroll, &mut hits),
     }
     hits
 }
@@ -253,7 +255,11 @@ fn render_bar(buf: &mut Buffer, bar: Rect, app: &App, hits: &mut HitMap<Target>)
         hits.push(rect, target);
         x = x.saturating_add(w + 1).min(bar.right());
     };
-    for (mode, label) in [(Mode::Tile, " F1 tile "), (Mode::Desk, " F2 desk ")] {
+    for (mode, label) in [
+        (Mode::Tile, " F1 tile "),
+        (Mode::Desk, " F2 desk "),
+        (Mode::Gallery, " F4 gallery "),
+    ] {
         let style = if app.mode == mode {
             theme.focus()
         } else {
@@ -318,6 +324,8 @@ fn render_bar(buf: &mut Buffer, bar: Rect, app: &App, hits: &mut HitMap<Target>)
         app.status.clone()
     } else if app.mode == Mode::Desk {
         "tab cycle · n new · arrows move · ⇧arrows size · + max · - min · m menu".to_string()
+    } else if app.mode == Mode::Gallery {
+        "tab sidebar · ↑↓ move · ↵ open · ctrl-b rail · q quit".to_string()
     } else {
         "tab focus · | - split · x close · [ ] resize · m menu · q quit".to_string()
     };
@@ -468,4 +476,40 @@ fn too_small_fallback(buf: &mut Buffer, area: Rect, app: &App) {
         app.theme.focus(),
     )
     .render(row, buf);
+}
+
+/// Info dialog: one "close" button (mapped to Cancel); long content scrolls, the action row
+/// stays on its own row.
+fn render_info(buf: &mut Buffer, area: Rect, app: &App, scroll: u16, hits: &mut HitMap<Target>) {
+    let theme = &app.theme;
+    dialog::dim(buf, area);
+    let Some(rect) = centered_rect(area, 72, 14) else {
+        return too_small_fallback(buf, area, app);
+    };
+    let inner = dialog::frame(buf, rect, "About this page", theme);
+    hits.push(rect, Target::DialogBody);
+    let [content, _, actions] = Layout::vertical([
+        Constraint::Min(1),
+        Constraint::Length(1),
+        Constraint::Length(1),
+    ])
+    .areas(inner.inner(ratatui::layout::Margin::new(1, 0)));
+    let lines: Vec<Line> = (0..crate::gallery::INFO_LINES)
+        .map(|i| Line::raw(crate::gallery::info_line(i)))
+        .collect();
+    let max = (crate::gallery::INFO_LINES as u16).saturating_sub(content.height);
+    Paragraph::new(lines)
+        .style(theme.panel())
+        .scroll((scroll.min(max), 0))
+        .render(content, buf);
+    let label = " esc close ";
+    let w = crate::geom::text_width(label).min(actions.width);
+    let button = Rect::new(
+        actions.right().saturating_sub(w),
+        actions.y,
+        w,
+        actions.height.min(1),
+    );
+    Span::styled(label, theme.focus()).render(button, buf);
+    hits.push(button, Target::Button(DialogButton::Cancel));
 }

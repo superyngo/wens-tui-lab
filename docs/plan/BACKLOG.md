@@ -9,8 +9,7 @@ last checked against the tree — not when it was opened.
 
 | ID | Opened | Verified | Pri | Finding | Evidence | Effort | Acceptance |
 |---|---|---|---|---|---|---|---|
-
-None.
+| L1 | 2026-12-09 | 2026-12-09 | P3 | Possible panic: with a zero-item bottom sheet open, Up/Down/j/k compute `% n` with n = 0 and Enter indexes `items[0]` (read, not yet reproduced) | `src/mobile.rs` `mobile_key` (sheet branch); reachable via `open_sheet(title, vec![])` | S | Bug protocol: reproduce, report, approval before the fix; then a test that drives keys on an empty sheet |
 
 ## Pending verification
 
@@ -18,8 +17,7 @@ Landed, but the check needs a platform or pipeline not available locally.
 
 | Item | Closed by | Verifies when | Fallback |
 |---|---|---|---|
-
-None.
+| Mobile view in gallery mode: F4 then a narrow screen shows the Panes tab active and the pane list (gallery is treated like tile; tile and desk paths unchanged) | the gallery-mode commit of 2026-12-09 (`src/mobile.rs` `items`, tab bar style) | The owner checks on Termux | Revert the `Mode::Gallery` arms in `src/mobile.rs` to leave mobile untouched and hide gallery below 65 columns |
 
 ## Awaiting external
 

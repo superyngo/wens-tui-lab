@@ -2,12 +2,15 @@ mod app;
 mod desk;
 mod desk_input;
 mod dialog;
+mod gallery;
 mod geom;
 mod hitmap;
 mod menu;
 mod mobile;
+mod sidebar;
 mod theme;
 mod tile;
+mod tree;
 mod ui;
 
 #[cfg(test)]
@@ -27,8 +30,9 @@ fn main() -> std::io::Result<()> {
         None | Some("tile") => (Mode::Tile, false),
         Some("desk") => (Mode::Desk, false),
         Some("mobile") => (Mode::Tile, true),
+        Some("gallery") => (Mode::Gallery, false),
         Some(other) => {
-            eprintln!("usage: wens-tui-lab [tile|desk|mobile]  (got `{other}`)");
+            eprintln!("usage: wens-tui-lab [tile|desk|gallery|mobile]  (got `{other}`)");
             std::process::exit(2);
         }
     };

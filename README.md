@@ -7,6 +7,7 @@ pattern built here is written back into that skill as a spec.
 ```sh
 cargo run            # tiling workspace (default)
 cargo run -- desk    # desktop with floating windows
+cargo run -- gallery # one page per tui-components spec, in a sidebar + toggle tree
 cargo run -- mobile  # phone view, forced (it also turns on by itself at ≤ 64 columns)
 ```
 
@@ -16,6 +17,7 @@ cargo run -- mobile  # phone view, forced (it also turns on by itself at ≤ 64 
 |---|---|
 | `tile` (F1) | A split-tree workspace. You can drag the dividers, pick a preset layout from the Layout dialog (`L`), split a pane (`\|` / `-`) and close a pane (`x`, asks for confirmation) |
 | `desk` (F2) | Overlapping windows: click raises, drag the title bar to move, drag an edge or corner to resize. Edges snap to a hidden 12×6 grid that shows only while dragging. Drag to the left or right edge to snap to that half, or to the top edge to maximize. Esc cancels a drag. Title-bar buttons `_ □ ×` and a taskbar. Keys: arrows move and Shift+arrows resize, one grid cell per press. `n` new, `t` tile, `c` cascade, `+`/`-` maximize/minimize |
+| `gallery` (F4) | One page per Specified component of the skill: its spec, where the lab implements it, how to try it. The left sidebar (`sidebar-nav.md`) has two sections, the page list and a toggle tree (`toggle-tree.md`); drag its edge or the line between the sections, `ctrl-b` collapses it to a rail, Tab moves between the sections and the page. The menu-dropdown page has a dropdown trigger on its last row (it opens upward); the modal-dialog page opens a scrolling info dialog (`i`). `r` reloads the tree in another order and re-reads the sidebar prefs from text (the lab writes no file) |
 | mobile (≤ 64 cols, F3, or `mobile`) | The phone-terminal shell over the same panes and windows. App bar with ` ‹ ` back and ` ⋮ ` overflow, a bottom tab bar (Panes / Windows) and 2-row list rows. Every tap target is at least 2 rows × 5 columns (finger-sized). Tap ` ⋯ ` (or `←`) to reveal row actions; on a desktop mouse you can also drag a row left. Actions open in a bottom sheet (tap the grabber to expand). Tap the FAB `+` to add. Closing acts at once and shows a snackbar with UNDO. Swiping up at the top of the list refreshes. Built for Termux: every action is a tap target, and a swipe is treated as wheel events |
 
 Right-click opens a context menu for whatever is under the pointer: a pane, a divider, a window, the
@@ -33,6 +35,9 @@ same menu for the focused pane from the keyboard. `NO_COLOR=1` switches to the m
 | `tile` | Split tree + divider geometry (`split-panes.md`) |
 | `desk`, `desk_input` | Window z-order, move/resize/snap geometry, drag sessions (`floating-windows.md`) |
 | `mobile` | Mobile shell, bottom sheet, swipe actions, touch input (`mobile-shell.md`, `bottom-sheet.md`, `swipe-actions.md`, C12) |
+| `sidebar` | Sidebar layout, rail, section split (`sidebar-nav.md`) |
+| `tree` | Flatten model, rollup, keyboard moves (`toggle-tree.md`) |
+| `gallery` | Gallery pages, sidebar + tree input and render, prefs text, dropdown trigger, info dialog |
 | `app` | State + input; drag sessions (C11) |
 | `ui` | Pure render returning the hit map |
 
@@ -42,7 +47,7 @@ same menu for the focused pane from the keyboard. `NO_COLOR=1` switches to the m
 click at the centers of rects taken from the hit map. To exercise the real binary in a pty,
 `scripts/pty_drive.py` sends keys and SGR mouse sequences and prints the screen as
 the `pyte` terminal emulator sees it. Run it with `uv run --with pyte python3 scripts/pty_drive.py scripts/pty/s1.json`
-(`s1`–`s3` tile, `s4` desk, `s5` mobile at 43×39 then 43×21). Steps: `key`, `mouse`, `tap` (press +
+(`s1`–`s3` tile, `s4` desk, `s5` mobile at 43×39 then 43×21, `s6` gallery). Steps: `key`, `mouse`, `tap` (press +
 release, like Termux), `wheel` (a burst, like a Termux swipe), `resize` (like the soft keyboard
 opening), `shot`. Known emulator limitation: if a wide glyph is partly overwritten, pyte leaves
 orphaned continuation cells, which the dump shows as `?`. Real terminals clear both halves, and the
@@ -58,6 +63,8 @@ skill ([SKILL.md](https://github.com/superyngo/wensdev/blob/main/skills/tui-comp
 | tile | [split-panes](https://github.com/superyngo/wensdev/blob/main/skills/tui-components/references/components/split-panes.md), [menu-dropdown](https://github.com/superyngo/wensdev/blob/main/skills/tui-components/references/components/menu-dropdown.md), [modal-dialog](https://github.com/superyngo/wensdev/blob/main/skills/tui-components/references/components/modal-dialog.md) |
 | desk | [floating-windows](https://github.com/superyngo/wensdev/blob/main/skills/tui-components/references/components/floating-windows.md), [menu-dropdown](https://github.com/superyngo/wensdev/blob/main/skills/tui-components/references/components/menu-dropdown.md) |
 | mobile | [mobile-shell](https://github.com/superyngo/wensdev/blob/main/skills/tui-components/references/components/mobile-shell.md), [bottom-sheet](https://github.com/superyngo/wensdev/blob/main/skills/tui-components/references/components/bottom-sheet.md), [swipe-actions](https://github.com/superyngo/wensdev/blob/main/skills/tui-components/references/components/swipe-actions.md) |
+
+| gallery | [sidebar-nav](https://github.com/superyngo/wensdev/blob/main/skills/tui-components/references/components/sidebar-nav.md), [toggle-tree](https://github.com/superyngo/wensdev/blob/main/skills/tui-components/references/components/toggle-tree.md), [menu-dropdown](https://github.com/superyngo/wensdev/blob/main/skills/tui-components/references/components/menu-dropdown.md) (dropdown), [modal-dialog](https://github.com/superyngo/wensdev/blob/main/skills/tui-components/references/components/modal-dialog.md) (info dialog) |
 
 All modes follow [contracts.md](https://github.com/superyngo/wensdev/blob/main/skills/tui-components/references/contracts.md): frame hit map, overlay stack, CJK width,
 drag sessions (C11), and touch input (C12).

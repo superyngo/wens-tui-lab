@@ -16,6 +16,8 @@ use crate::{
 pub enum MenuAnchor {
     /// Context menu: top-left corner at the pointer cell.
     Pointer { x: u16, y: u16 },
+    /// Dropdown: under the trigger, flipped above it when only that fits.
+    Below(Rect),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -115,8 +117,20 @@ impl<A: Clone> Menu<A> {
         let height = u16::try_from(self.items.len())
             .unwrap_or(u16::MAX)
             .saturating_add(2);
-        let MenuAnchor::Pointer { x, y } = self.anchor;
-        Some(clamp_into(Rect::new(x, y, width, height), screen))
+        let want = match self.anchor {
+            MenuAnchor::Pointer { x, y } => Rect::new(x, y, width, height),
+            MenuAnchor::Below(trigger) => {
+                let fits_below = trigger.bottom().saturating_add(height) <= screen.bottom();
+                let fits_above = trigger.y.saturating_sub(screen.y) >= height;
+                let y = if !fits_below && fits_above {
+                    trigger.y - height
+                } else {
+                    trigger.bottom()
+                };
+                Rect::new(trigger.x, y, width, height)
+            }
+        };
+        Some(clamp_into(want, screen))
     }
 
     /// Draw and report hits: `Body` for the whole rect, then `Row(i)` per visible row.

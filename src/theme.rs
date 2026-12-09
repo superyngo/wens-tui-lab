@@ -101,6 +101,15 @@ impl Theme {
         }
     }
 
+    /// Pointer-over treatment: never the focus or selection style (sidebar-nav.md).
+    pub fn hover(&self) -> Style {
+        if self.no_color {
+            Style::new().add_modifier(Modifier::ITALIC)
+        } else {
+            Style::new().add_modifier(Modifier::UNDERLINED)
+        }
+    }
+
     pub fn selection(&self) -> Style {
         if self.no_color {
             Style::new().add_modifier(Modifier::UNDERLINED)

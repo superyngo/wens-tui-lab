@@ -4,6 +4,7 @@
 
 ### 2026-12-09
 
+- feat: `gallery` mode (F4, `cargo run -- gallery`): one page per Specified `tui-components` spec in a sidebar (`src/sidebar.rs`, sidebar-nav: rail, divider and section drag, ctrl-b) whose second section is a toggle tree (`src/tree.rs`, toggle-tree: flatten model, rollup, glyph vs label clicks, reload by id); the menu-dropdown page adds a `MenuAnchor::Below` dropdown that flips above its trigger and closes on a second click; the modal-dialog page adds a scrolling info dialog (`Overlay::Info`); sidebar prefs round-trip as text (no file). Mobile view treats gallery mode like tile. Tests for every sidebar-nav and toggle-tree Acceptance item and the new menu/dialog items; `scripts/pty/s6.json`
 - docs: code comments cite `wens-dev-principles` 2.0.0 IDs (`ui.focus-visible`, `ui.sticky-cursor`, `ui.overflow-scrolls`, `ui.toggle-close`, `ui.pure-render`) instead of the retired `ui <n>` numbers
 - docs!: adopt repo-guides 3.1.0, profile `dev` (from the frozen repo-docs): `CONTEXT.md` gains the `Guide:` line; new `AGENTS.md` from the instructions v4 template pins every MUST conduct rule of core and `dev` plus two repo rules (fix the skill when the lab disagrees; Termux check for mobile changes); `CLAUDE.md` is `@AGENTS.md`
 

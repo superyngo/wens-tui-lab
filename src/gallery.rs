@@ -1,0 +1,749 @@
+//! Gallery mode: one page per Specified component, browsed through a sidebar
+//! (`sidebar-nav.md`) whose second section is a toggle tree (`toggle-tree.md`). Pages for
+//! components that live in another mode say where; the menu-dropdown and modal-dialog pages
+//! host the dropdown trigger and the scrolling info dialog the other modes don't have.
+
+use ratatui::{
+    buffer::Buffer,
+    crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEventKind},
+    layout::Rect,
+    style::Style,
+    text::{Line, Span},
+    widgets::{Block, Paragraph, Widget, Wrap},
+};
+
+use crate::{
+    app::{Action, App, Overlay, Target},
+    geom::{fit_width, text_width, truncate_to_width},
+    hitmap::HitMap,
+    menu::{Menu, MenuAnchor, MenuItem},
+    sidebar::{self, SidebarState},
+    tree::{self, Status, TreeNode, TreeState},
+};
+
+pub struct Page {
+    pub name: &'static str,
+    pub spec: &'static str,
+    pub lab: &'static str,
+    pub try_it: &'static str,
+}
+
+pub const PAGES: [Page; 9] = [
+    Page {
+        name: "split panes",
+        spec: "split-panes.md",
+        lab: "src/tile.rs, src/app.rs",
+        try_it: "F1: drag a divider, right-click a pane, L for layouts",
+    },
+    Page {
+        name: "floating windows",
+        spec: "floating-windows.md",
+        lab: "src/desk.rs, src/desk_input.rs",
+        try_it: "F2: drag a title to an edge, resize from a corner",
+    },
+    Page {
+        name: "menu / dropdown",
+        spec: "menu-dropdown.md",
+        lab: "src/menu.rs; dropdown: this page",
+        try_it: "click the trigger below (it sits on the last row, so it opens upward)",
+    },
+    Page {
+        name: "modal dialog",
+        spec: "modal-dialog.md",
+        lab: "src/dialog.rs; info dialog: this page",
+        try_it: "click the button below or press i; F1 x opens a destructive confirm",
+    },
+    Page {
+        name: "sidebar nav",
+        spec: "sidebar-nav.md",
+        lab: "src/sidebar.rs, src/gallery.rs",
+        try_it: "this sidebar: drag its edge, ctrl-b collapses, tab moves between sections",
+    },
+    Page {
+        name: "toggle tree",
+        spec: "toggle-tree.md",
+        lab: "src/tree.rs, src/gallery.rs",
+        try_it: "the sidebar's second section: ← → collapse/expand, click a glyph",
+    },
+    Page {
+        name: "mobile shell",
+        spec: "mobile-shell.md",
+        lab: "src/mobile.rs",
+        try_it: "F3, or a terminal 43 columns wide",
+    },
+    Page {
+        name: "bottom sheet",
+        spec: "bottom-sheet.md",
+        lab: "src/mobile.rs render_sheet",
+        try_it: "F3, then the ⋮ button",
+    },
+    Page {
+        name: "swipe actions",
+        spec: "swipe-actions.md",
+        lab: "src/mobile.rs push_row, set_reveal",
+        try_it: "F3, then ⋯ on a row or ←",
+    },
+];
+
+pub const MENU_PAGE: usize = 2;
+pub const MODAL_PAGE: usize = 3;
+pub const SIDEBAR_PAGE: usize = 4;
+
+pub const SIZES: [&str; 5] = ["small", "medium", "large", "ＸＬ 特大", "huge (n/a)"];
+
+pub const INFO_LINES: usize = 40;
+
+pub fn info_line(i: usize) -> String {
+    format!(
+        "{:>2}. info content line — the action row stays put while this scrolls",
+        i + 1
+    )
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GTarget {
+    Page(usize),
+    TreeRow(String),
+    TreeToggle(String),
+    /// Section body, for the wheel.
+    Section(usize),
+    Rail,
+    /// Carries the area it was laid out in, so a drag starts from what the user saw (C2).
+    Divider(Rect),
+    SectionDivider(Rect),
+    Dropdown,
+    OpenInfo,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GAction {
+    Pick(usize),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum GDrag {
+    Width { area: Rect, original: u16 },
+    Split { sidebar: Rect, original: f32 },
+}
+
+/// What survives a restart (contracts C9). Shown as text round-trips; the lab writes no file.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Prefs {
+    pub width: u16,
+    pub split: f32,
+    pub collapsed: bool,
+    pub tree_collapsed: Vec<String>,
+}
+
+impl Prefs {
+    pub fn to_text(&self) -> String {
+        format!(
+            "width={}\nsplit={}\ncollapsed={}\ntree_collapsed={}\n",
+            self.width,
+            self.split,
+            self.collapsed,
+            self.tree_collapsed.join(",")
+        )
+    }
+
+    /// Unknown keys and bad values fall back to defaults.
+    pub fn parse(text: &str) -> Self {
+        let mut prefs = Prefs {
+            width: sidebar::DEFAULT_WIDTH,
+            split: sidebar::DEFAULT_SPLIT,
+            collapsed: false,
+            tree_collapsed: vec![],
+        };
+        for (key, value) in text.lines().filter_map(|l| l.split_once('=')) {
+            match key.trim() {
+                "width" => prefs.width = value.trim().parse().unwrap_or(prefs.width),
+                "split" => prefs.split = value.trim().parse().unwrap_or(prefs.split),
+                "collapsed" => prefs.collapsed = value.trim() == "true",
+                "tree_collapsed" => {
+                    prefs.tree_collapsed = value
+                        .split(',')
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(String::from)
+                        .collect()
+                }
+                _ => {}
+            }
+        }
+        prefs
+    }
+}
+
+pub struct Gallery {
+    pub sidebar: SidebarState,
+    /// The page shown in the main area.
+    pub active: usize,
+    /// Page-list cursor; meaningful while navigating.
+    pub cursor: usize,
+    pub page_scroll: usize,
+    pub tree: TreeState,
+    pub roots: Vec<TreeNode<String>>,
+    /// The sidebar has keyboard focus.
+    pub navigating: bool,
+    pub drag: Option<GDrag>,
+    pub choice: Option<usize>,
+}
+
+fn node(id: &str, status: Status, children: Vec<TreeNode<String>>) -> TreeNode<String> {
+    TreeNode {
+        id: id.into(),
+        label: id.rsplit('/').next().unwrap_or(id).into(),
+        status,
+        children,
+    }
+}
+
+pub fn demo_tree() -> Vec<TreeNode<String>> {
+    use Status::*;
+    vec![
+        node(
+            "src",
+            Idle,
+            vec![
+                node("src/main.rs", Idle, vec![]),
+                node("src/app.rs", Working, vec![]),
+                node(
+                    "src/widgets",
+                    Idle,
+                    vec![
+                        node("src/widgets/menu.rs", Idle, vec![]),
+                        node("src/widgets/dialog.rs", Error, vec![]),
+                    ],
+                ),
+            ],
+        ),
+        node(
+            "docs",
+            Idle,
+            vec![
+                node("docs/README.md", Idle, vec![]),
+                node("docs/ＷＩＤＥ 說明.md", Attention, vec![]),
+            ],
+        ),
+        node("tests", Idle, vec![node("tests/e2e.rs", Idle, vec![])]),
+        node("Cargo.toml", Idle, vec![]),
+    ]
+}
+
+impl Default for Gallery {
+    fn default() -> Self {
+        Self {
+            sidebar: SidebarState::default(),
+            active: 0,
+            cursor: 0,
+            page_scroll: 0,
+            tree: TreeState {
+                focused: Some("src".into()),
+                ..TreeState::default()
+            },
+            roots: demo_tree(),
+            navigating: true,
+            drag: None,
+            choice: None,
+        }
+    }
+}
+
+impl Gallery {
+    pub fn prefs(&self) -> Prefs {
+        Prefs {
+            width: self.sidebar.width,
+            split: self.sidebar.split,
+            collapsed: self.sidebar.collapsed,
+            tree_collapsed: self.tree.collapsed_sorted(&self.roots),
+        }
+    }
+
+    pub fn apply(&mut self, prefs: &Prefs) {
+        self.sidebar.width = prefs.width;
+        self.sidebar.split = prefs.split.clamp(0.0, 1.0);
+        self.sidebar.collapsed = prefs.collapsed;
+        self.tree.collapsed = prefs.tree_collapsed.iter().cloned().collect();
+    }
+}
+
+/// Keep `cursor` inside a viewport of `height` rows starting at `scroll` (`ui.sticky-cursor`).
+fn follow(scroll: usize, cursor: usize, height: usize) -> usize {
+    if height == 0 || cursor < scroll {
+        cursor
+    } else if cursor >= scroll + height {
+        cursor + 1 - height
+    } else {
+        scroll
+    }
+}
+
+fn g(target: GTarget) -> Target {
+    Target::Gallery(target)
+}
+
+// ------------------------------------------------------------------- input
+
+impl App {
+    fn section_rows(&self, section: usize) -> usize {
+        self.hits
+            .rect_of(&g(GTarget::Section(section)))
+            .map_or(0, |r| usize::from(r.height))
+    }
+
+    fn sections(&self) -> usize {
+        if self.hits.rect_of(&g(GTarget::Section(1))).is_some() {
+            2
+        } else {
+            1
+        }
+    }
+
+    pub fn gallery_key(&mut self, key: KeyEvent) {
+        if key.code == KeyCode::Char('b') && key.modifiers.contains(KeyModifiers::CONTROL) {
+            let gal = &mut self.gallery;
+            gal.sidebar.collapsed = !gal.sidebar.collapsed;
+            return;
+        }
+        if !self.gallery.navigating {
+            match key.code {
+                KeyCode::Tab => {
+                    self.gallery.navigating = true;
+                    self.gallery.sidebar.focused_section = 0;
+                }
+                KeyCode::BackTab => {
+                    self.gallery.navigating = true;
+                    self.gallery.sidebar.focused_section = self.sections() - 1;
+                }
+                KeyCode::Char('o') if self.gallery.active == MENU_PAGE => self.open_dropdown(),
+                KeyCode::Char('i') if self.gallery.active == MODAL_PAGE => self.open_info(),
+                KeyCode::Char('r') => self.gallery_reload(),
+                _ => {}
+            }
+            return;
+        }
+        let sections = self.sections();
+        let section = self.gallery.sidebar.focused_section.min(sections - 1);
+        let page_rows = self.section_rows(0);
+        let tree_page = self.section_rows(1).max(1) as isize;
+        let gal = &mut self.gallery;
+        match key.code {
+            KeyCode::Tab if section + 1 < sections => gal.sidebar.focused_section = section + 1,
+            KeyCode::BackTab if section > 0 => gal.sidebar.focused_section = section - 1,
+            KeyCode::Tab | KeyCode::BackTab => gal.navigating = false,
+            KeyCode::Esc => {
+                gal.navigating = false;
+                gal.cursor = gal.active;
+                gal.page_scroll = follow(gal.page_scroll, gal.cursor, page_rows);
+            }
+            _ if section == 0 => {
+                let last = PAGES.len() - 1;
+                let page = page_rows.max(1);
+                gal.cursor = match key.code {
+                    KeyCode::Up | KeyCode::Char('k') => gal.cursor.saturating_sub(1),
+                    KeyCode::Down | KeyCode::Char('j') => (gal.cursor + 1).min(last),
+                    KeyCode::Home | KeyCode::Char('g') => 0,
+                    KeyCode::End | KeyCode::Char('G') => last,
+                    KeyCode::PageUp => gal.cursor.saturating_sub(page),
+                    KeyCode::PageDown => (gal.cursor + page).min(last),
+                    KeyCode::Enter => {
+                        gal.active = gal.cursor;
+                        gal.navigating = false;
+                        gal.cursor
+                    }
+                    _ => gal.cursor,
+                };
+                gal.page_scroll = follow(gal.page_scroll, gal.cursor, page_rows);
+            }
+            _ => {
+                let roots = &gal.roots;
+                let state = &mut gal.tree;
+                match key.code {
+                    KeyCode::Up | KeyCode::Char('k') => state.step(roots, -1),
+                    KeyCode::Down | KeyCode::Char('j') => state.step(roots, 1),
+                    KeyCode::PageUp => state.step(roots, -tree_page),
+                    KeyCode::PageDown => state.step(roots, tree_page),
+                    KeyCode::Home | KeyCode::Char('g') => state.edge(roots, false),
+                    KeyCode::End | KeyCode::Char('G') => state.edge(roots, true),
+                    KeyCode::Right | KeyCode::Char('l') => state.right(roots),
+                    KeyCode::Left | KeyCode::Char('h') => state.left(roots),
+                    KeyCode::Char(' ') | KeyCode::Enter => {
+                        let id = state.focused.clone().unwrap_or_default();
+                        match tree::find(roots, &id) {
+                            Some(n) if !n.children.is_empty() => state.toggle(&id),
+                            Some(_) if key.code == KeyCode::Enter => {
+                                self.status = format!("opened {id}");
+                            }
+                            _ => {}
+                        }
+                    }
+                    _ => {}
+                }
+                let height = self.section_rows(1);
+                let gal = &mut self.gallery;
+                let rows = gal.tree.rows(&gal.roots);
+                let at = gal.tree.cursor(&rows).unwrap_or(0);
+                gal.tree.scroll = follow(gal.tree.scroll, at, height);
+            }
+        }
+    }
+
+    /// Mouse outside a drag session. Returns false when the event is not the gallery's.
+    pub fn gallery_mouse(&mut self, kind: MouseEventKind, target: &GTarget, y: u16) {
+        let gal = &mut self.gallery;
+        match (kind, target) {
+            (MouseEventKind::ScrollUp, GTarget::Section(0) | GTarget::Page(_)) => {
+                gal.page_scroll = gal.page_scroll.saturating_sub(1)
+            }
+            (MouseEventKind::ScrollDown, GTarget::Section(0) | GTarget::Page(_)) => {
+                gal.page_scroll = (gal.page_scroll + 1).min(PAGES.len() - 1)
+            }
+            (MouseEventKind::ScrollUp, GTarget::Section(1) | GTarget::TreeRow(_)) => {
+                gal.tree.scroll = gal.tree.scroll.saturating_sub(1)
+            }
+            (MouseEventKind::ScrollDown, GTarget::Section(1) | GTarget::TreeRow(_)) => {
+                let rows = gal.tree.rows(&gal.roots).len();
+                gal.tree.scroll = (gal.tree.scroll + 1).min(rows.saturating_sub(1))
+            }
+            (MouseEventKind::Down(MouseButton::Left), target) => match target {
+                // A single click navigates in a sidebar.
+                GTarget::Page(i) => {
+                    gal.active = *i;
+                    gal.cursor = *i;
+                    gal.sidebar.focused_section = 0;
+                    gal.navigating = false;
+                }
+                GTarget::TreeRow(id) => {
+                    gal.tree.focused = Some(id.clone());
+                    gal.sidebar.focused_section = 1;
+                    gal.navigating = true;
+                }
+                GTarget::TreeToggle(id) => gal.tree.toggle(id),
+                GTarget::Rail => gal.sidebar.collapsed = !gal.sidebar.collapsed,
+                GTarget::Divider(area) => {
+                    gal.drag = Some(GDrag::Width {
+                        area: *area,
+                        original: gal.sidebar.width,
+                    })
+                }
+                GTarget::SectionDivider(sidebar) => {
+                    gal.drag = Some(GDrag::Split {
+                        sidebar: *sidebar,
+                        original: gal.sidebar.split,
+                    });
+                    gal.sidebar.split = sidebar::split_at_pointer(*sidebar, y);
+                }
+                GTarget::Dropdown => self.open_dropdown(),
+                GTarget::OpenInfo => self.open_info(),
+                GTarget::Section(_) => {}
+            },
+            _ => {}
+        }
+    }
+
+    /// A divider drag owns the pointer until release (contracts C11).
+    pub fn gallery_drag_mouse(&mut self, drag: GDrag, kind: MouseEventKind, x: u16, y: u16) {
+        let gal = &mut self.gallery;
+        match kind {
+            MouseEventKind::Drag(MouseButton::Left) => match drag {
+                GDrag::Width { area, .. } => gal.sidebar.width = sidebar::width_at_pointer(area, x),
+                GDrag::Split { sidebar, .. } => {
+                    gal.sidebar.split = sidebar::split_at_pointer(sidebar, y)
+                }
+            },
+            MouseEventKind::Up(_) => {
+                gal.drag = None;
+                self.status = "sidebar saved (prefs round-trip; the lab writes no file)".into();
+            }
+            _ => {}
+        }
+    }
+
+    /// Esc mid-drag restores the value at press.
+    pub fn cancel_gallery_drag(&mut self) {
+        match self.gallery.drag.take() {
+            Some(GDrag::Width { original, .. }) => self.gallery.sidebar.width = original,
+            Some(GDrag::Split { original, .. }) => self.gallery.sidebar.split = original,
+            None => {}
+        }
+    }
+
+    /// `r`: simulate a data reload (the tree comes back in another order) and a restart
+    /// (prefs written to text and read back). Collapsed groups and focus follow ids.
+    pub fn gallery_reload(&mut self) {
+        let gal = &mut self.gallery;
+        let before = gal.tree.rows(&gal.roots);
+        gal.roots.reverse();
+        gal.tree.reload(&before, &gal.roots);
+        let text = gal.prefs().to_text();
+        gal.apply(&Prefs::parse(&text));
+        self.status = "reloaded: tree reordered, prefs re-read".into();
+    }
+
+    pub fn dropdown_items() -> Vec<MenuItem<Action>> {
+        SIZES
+            .iter()
+            .enumerate()
+            .map(|(i, s)| {
+                MenuItem::new(*s, "", Action::Gallery(GAction::Pick(i)))
+                    .enabled(i + 1 < SIZES.len())
+            })
+            .collect()
+    }
+
+    pub fn open_dropdown(&mut self) {
+        let Some(trigger) = self.hits.rect_of(&g(GTarget::Dropdown)) else {
+            return;
+        };
+        self.overlay = Menu::open("size", MenuAnchor::Below(trigger), Self::dropdown_items())
+            .map(Overlay::Menu);
+    }
+
+    pub fn open_info(&mut self) {
+        self.overlay = Some(Overlay::Info { scroll: 0 });
+    }
+
+    pub fn gallery_perform(&mut self, action: GAction) {
+        match action {
+            GAction::Pick(i) => {
+                self.gallery.choice = Some(i);
+                self.status = format!("size: {}", SIZES[i]);
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------ render
+
+pub fn render(buf: &mut Buffer, area: Rect, app: &App, hits: &mut HitMap<Target>) {
+    let gal = &app.gallery;
+    let theme = &app.theme;
+    let layout = sidebar::sidebar_layout(area, &gal.sidebar);
+    buf.set_style(layout.sidebar, theme.panel());
+    let rail = layout.divider.is_empty();
+    if rail {
+        render_rail(buf, layout.sidebar, app, hits);
+    } else {
+        let (first, divider, second) = sidebar::section_split(layout.sidebar, gal.sidebar.split);
+        render_pages(buf, first, app, hits);
+        if let (Some(divider), Some(second)) = (divider, second) {
+            let dragging = matches!(gal.drag, Some(GDrag::Split { .. }));
+            let style = if dragging {
+                theme.accent()
+            } else {
+                theme.muted()
+            };
+            for x in divider.left()..divider.right() {
+                buf[(x, divider.y)].set_symbol("─").set_style(style);
+            }
+            hits.push(divider, g(GTarget::SectionDivider(layout.sidebar)));
+            render_tree(buf, second, app, hits);
+        }
+        let dragging = matches!(gal.drag, Some(GDrag::Width { .. }));
+        let style = if dragging {
+            theme.accent()
+        } else {
+            theme.muted()
+        };
+        for y in layout.divider.top()..layout.divider.bottom() {
+            buf[(layout.divider.x, y)].set_symbol("│").set_style(style);
+        }
+        hits.push(layout.divider, g(GTarget::Divider(area)));
+    }
+    render_page(buf, layout.main, app, hits);
+}
+
+/// Row style: cursor (strong) > active (selection) > hover (underline / italic).
+pub fn row_style(app: &App, cursor: bool, active: bool, hover: bool) -> Style {
+    let theme = &app.theme;
+    if cursor {
+        theme.focus()
+    } else if active {
+        theme.selection()
+    } else if hover {
+        theme.panel().patch(theme.hover())
+    } else {
+        theme.panel()
+    }
+}
+
+fn render_rail(buf: &mut Buffer, rail: Rect, app: &App, hits: &mut HitMap<Target>) {
+    let gal = &app.gallery;
+    if rail.height == 0 || rail.width == 0 {
+        return;
+    }
+    let toggle = Rect::new(rail.x, rail.y, rail.width, 1);
+    Span::styled(fit_width(" ›", rail.width), app.theme.accent()).render(toggle, buf);
+    hits.push(toggle, g(GTarget::Rail));
+    for (i, page) in PAGES.iter().enumerate().take(usize::from(rail.height - 1)) {
+        let row = Rect::new(rail.x, rail.y + 1 + i as u16, rail.width, 1);
+        let initial: String = page.name.chars().take(1).collect();
+        let hover = app.hover == Some(g(GTarget::Page(i)));
+        let cursor = gal.navigating && gal.sidebar.focused_section == 0 && gal.cursor == i;
+        let style = row_style(app, cursor, gal.active == i, hover);
+        Span::styled(fit_width(&format!(" {initial}"), rail.width), style).render(row, buf);
+        hits.push(row, g(GTarget::Page(i)));
+    }
+}
+
+fn header(buf: &mut Buffer, area: Rect, title: &str, app: &App) {
+    let row = Rect::new(area.x, area.y, area.width, 1.min(area.height));
+    Span::styled(
+        fit_width(&format!(" {title}"), area.width),
+        app.theme.panel().patch(app.theme.muted()),
+    )
+    .render(row, buf);
+}
+
+fn body(area: Rect) -> Rect {
+    Rect::new(
+        area.x,
+        area.y + 1.min(area.height),
+        area.width,
+        area.height.saturating_sub(1),
+    )
+}
+
+fn render_pages(buf: &mut Buffer, area: Rect, app: &App, hits: &mut HitMap<Target>) {
+    let gal = &app.gallery;
+    header(buf, area, &format!("Components {}", PAGES.len()), app);
+    let list = body(area);
+    hits.push(list, g(GTarget::Section(0)));
+    let focused = gal.navigating && gal.sidebar.focused_section == 0;
+    let first = gal.page_scroll.min(PAGES.len().saturating_sub(1));
+    for (row, (i, page)) in PAGES
+        .iter()
+        .enumerate()
+        .skip(first)
+        .take(usize::from(list.height))
+        .enumerate()
+    {
+        let rect = Rect::new(list.x, list.y + row as u16, list.width, 1);
+        let hover = app.hover == Some(g(GTarget::Page(i)));
+        let style = row_style(app, focused && gal.cursor == i, gal.active == i, hover);
+        Span::styled(fit_width(&format!(" {}", page.name), list.width), style).render(rect, buf);
+        hits.push(rect, g(GTarget::Page(i)));
+    }
+}
+
+fn render_tree(buf: &mut Buffer, area: Rect, app: &App, hits: &mut HitMap<Target>) {
+    let gal = &app.gallery;
+    let theme = &app.theme;
+    header(buf, area, "Tree", app);
+    let list = body(area);
+    hits.push(list, g(GTarget::Section(1)));
+    let focused = gal.navigating && gal.sidebar.focused_section == 1;
+    let rows = gal.tree.rows(&gal.roots);
+    let first = gal.tree.scroll.min(rows.len().saturating_sub(1));
+    for (n, row) in rows
+        .iter()
+        .skip(first)
+        .take(usize::from(list.height))
+        .enumerate()
+    {
+        let Some(node) = tree::find(&gal.roots, &row.id) else {
+            continue;
+        };
+        let rect = Rect::new(list.x, list.y + n as u16, list.width, 1);
+        let cursor = focused && gal.tree.focused.as_ref() == Some(&row.id);
+        let hover = matches!(&app.hover, Some(Target::Gallery(GTarget::TreeRow(id)) | Target::Gallery(GTarget::TreeToggle(id))) if *id == row.id);
+        let style = row_style(app, cursor, false, hover);
+        // Indent capped at half the width so labels stay on screen.
+        let indent = (row.depth * 2).min(list.width / 2);
+        let glyph = match (row.has_children, row.expanded) {
+            (false, _) => " ",
+            (true, true) => "▾",
+            (true, false) => "▸",
+        };
+        let status = if row.has_children && !row.expanded {
+            tree::rollup(node)
+        } else {
+            node.status
+        };
+        let status_style = match status {
+            Status::Error => style.fg(theme.danger),
+            Status::Idle => style,
+            _ => style.patch(theme.accent()),
+        };
+        buf.set_style(rect, style);
+        let x = rect.x + 1 + indent;
+        let glyph_rect = Rect::new(x, rect.y, 1.min(rect.right().saturating_sub(x)), 1);
+        Span::styled(glyph, style.patch(theme.accent())).render(glyph_rect, buf);
+        let label_x = x + 2;
+        let status_w = 2;
+        let label_w = rect.right().saturating_sub(label_x + status_w);
+        Span::styled(truncate_to_width(&node.label, label_w), style).render(
+            Rect::new(label_x.min(rect.right()), rect.y, label_w, 1),
+            buf,
+        );
+        let sx = rect.right().saturating_sub(status_w);
+        Span::styled(status.glyph(), status_style).render(Rect::new(sx, rect.y, 1, 1), buf);
+        hits.push(rect, g(GTarget::TreeRow(row.id.clone())));
+        if row.has_children {
+            hits.push(glyph_rect, g(GTarget::TreeToggle(row.id.clone())));
+        }
+    }
+}
+
+fn render_page(buf: &mut Buffer, area: Rect, app: &App, hits: &mut HitMap<Target>) {
+    let theme = &app.theme;
+    let gal = &app.gallery;
+    let page = &PAGES[gal.active];
+    let block = Block::bordered()
+        .title(format!(" {} ", page.name))
+        .border_style(if gal.navigating {
+            theme.muted()
+        } else {
+            theme.accent()
+        });
+    let inner = block.inner(area);
+    block.render(area, buf);
+    let mut lines = vec![
+        Line::from(vec![
+            Span::styled("spec  ", theme.muted()),
+            Span::raw(page.spec),
+        ]),
+        Line::from(vec![
+            Span::styled("lab   ", theme.muted()),
+            Span::raw(page.lab),
+        ]),
+        Line::from(vec![
+            Span::styled("try   ", theme.muted()),
+            Span::raw(page.try_it),
+        ]),
+        Line::raw(""),
+        Line::styled(
+            "tab sidebar · ↑↓ move · ↵ open · esc back · ctrl-b rail · r reload",
+            theme.muted(),
+        ),
+    ];
+    if gal.active == SIDEBAR_PAGE {
+        let prefs = gal.prefs().to_text().replace('\n', "  ");
+        lines.push(Line::styled(format!("prefs: {prefs}"), theme.muted()));
+    }
+    if gal.active == MENU_PAGE {
+        let picked = gal.choice.map_or("none", |i| SIZES[i]);
+        lines.push(Line::raw(format!("picked: {picked}")));
+    }
+    Paragraph::new(lines)
+        .wrap(Wrap { trim: true })
+        .render(inner, buf);
+    // The page's live control sits on the last inner row.
+    let label = match gal.active {
+        MENU_PAGE => " ▾ pick a size (o) ",
+        MODAL_PAGE => " open info dialog (i) ",
+        _ => return,
+    };
+    if inner.height == 0 {
+        return;
+    }
+    let w = text_width(label).min(inner.width);
+    let rect = Rect::new(inner.x, inner.bottom() - 1, w, 1);
+    Span::styled(label, theme.panel().patch(theme.accent())).render(rect, buf);
+    let target = if gal.active == MENU_PAGE {
+        GTarget::Dropdown
+    } else {
+        GTarget::OpenInfo
+    };
+    hits.push(rect, g(target));
+}

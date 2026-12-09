@@ -198,7 +198,7 @@ impl App {
 
     pub fn items(&self) -> Vec<Item> {
         match self.mode {
-            Mode::Tile => self.root.leaves().into_iter().map(Item::Pane).collect(),
+            Mode::Tile | Mode::Gallery => self.root.leaves().into_iter().map(Item::Pane).collect(),
             Mode::Desk => {
                 let mut ids: Vec<WinId> = self.desk.windows.iter().map(|w| w.id).collect();
                 ids.sort_unstable();
@@ -352,7 +352,7 @@ impl App {
         };
         let mut items = vec![
             it(
-                if self.mode == Mode::Tile {
+                if self.mode != Mode::Desk {
                     "New pane"
                 } else {
                     "New window"
@@ -364,7 +364,7 @@ impl App {
         if self.mobile.force && self.size.0 > MOBILE_MAX_W {
             items.push(it("Desktop layout", MAction::Desktop));
         }
-        let title = if self.mode == Mode::Tile {
+        let title = if self.mode != Mode::Desk {
             "Panes"
         } else {
             "Windows"
@@ -436,7 +436,7 @@ impl App {
                 self.snack(format!("closed {title}"), Some(undo));
             }
             MAction::New => match self.mode {
-                Mode::Tile => self.mobile_perform(MAction::SplitRight(self.focus)),
+                Mode::Tile | Mode::Gallery => self.mobile_perform(MAction::SplitRight(self.focus)),
                 Mode::Desk => {
                     let desk = Rect::new(0, 0, self.size.0, self.size.1.saturating_sub(1));
                     let id = self.desk.open(desk);
@@ -708,8 +708,8 @@ impl App {
             KeyCode::F(2) => self.switch_tab(Mode::Desk),
             KeyCode::F(3) => self.mobile.force = !self.mobile.force,
             KeyCode::Tab | KeyCode::BackTab => self.switch_tab(match self.mode {
-                Mode::Tile => Mode::Desk,
                 Mode::Desk => Mode::Tile,
+                Mode::Tile | Mode::Gallery => Mode::Desk,
             }),
             KeyCode::Char('n') => self.mobile_perform(MAction::New),
             KeyCode::Char('u') => self.mobile_perform(MAction::Undo),
@@ -807,7 +807,7 @@ pub fn render(buf: &mut Buffer, area: Rect, app: &App, hits: &mut HitMap<Target>
     }
     let title = match m.detail {
         Some(item) => app.item_title(item),
-        None if app.mode == Mode::Tile => "Panes".into(),
+        None if app.mode != Mode::Desk => "Panes".into(),
         None => "Windows".into(),
     };
     let more = Rect::new(
@@ -838,7 +838,7 @@ pub fn render(buf: &mut Buffer, area: Rect, app: &App, hits: &mut HitMap<Target>
         let x = tabs.x + i as u16 * half;
         let w = if i == 0 { half } else { area.width - half };
         let r = Rect::new(x, tabs.y, w, th);
-        let style = if app.mode == mode {
+        let style = if (app.mode == Mode::Desk) == (mode == Mode::Desk) {
             t.focus()
         } else {
             t.selection()
