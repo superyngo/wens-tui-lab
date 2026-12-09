@@ -339,6 +339,30 @@ mod tests {
     }
 
     #[test]
+    fn every_preset_sums_to_the_area_at_several_sizes() {
+        for preset in Preset::ALL {
+            let ids: Vec<PaneId> = (1..=preset.slots() as PaneId).collect();
+            for (w, h) in [(80, 23), (41, 10), (24, 5), (7, 3)] {
+                let area = Rect::new(3, 2, w, h);
+                let tiles = layout(&preset.build(&ids), area);
+                let cells: u32 = tiles
+                    .panes
+                    .iter()
+                    .map(|(_, r)| r.area())
+                    .chain(tiles.dividers.iter().map(|d| d.rect.area()))
+                    .sum();
+                assert_eq!(cells, area.area(), "{preset:?} at {w}x{h}");
+                for (_, r) in &tiles.panes {
+                    assert!(
+                        area.contains(r.as_position()) || r.is_empty(),
+                        "{preset:?} {r:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
     fn drag_ratio_respects_min_pane() {
         let tiles = layout(&Preset::TwoCols.build(&[1, 2]), Rect::new(10, 0, 41, 10));
         let d = &tiles.dividers[0];

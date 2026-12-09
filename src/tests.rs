@@ -988,3 +988,332 @@ fn reload_in_another_order_keeps_collapsed_groups_and_focus() {
     );
     assert_eq!(app.gallery.tree.focused.as_deref(), Some("src/app.rs"));
 }
+
+// --------------------------------------------- acceptance items without a test before T1
+
+#[test]
+fn esc_cancels_a_dialog_from_every_button_focus() {
+    let mut app = app();
+    for tabs in 0..2 {
+        key(&mut app, KeyCode::Char('x'));
+        for _ in 0..tabs {
+            key(&mut app, KeyCode::Tab);
+        }
+        key(&mut app, KeyCode::Esc);
+        assert!(app.overlay.is_none(), "confirm, {tabs} tab(s)");
+        assert_eq!(app.root.leaves().len(), 3, "esc never confirms");
+        key(&mut app, KeyCode::Char('L'));
+        for _ in 0..tabs {
+            key(&mut app, KeyCode::Tab);
+        }
+        key(&mut app, KeyCode::Esc);
+        assert!(app.overlay.is_none(), "layout, {tabs} tab(s)");
+        assert_eq!(app.root.leaves(), vec![1, 2, 3]);
+    }
+}
+
+#[test]
+fn click_outside_a_confirm_does_nothing() {
+    let mut app = app();
+    key(&mut app, KeyCode::Char('x'));
+    mouse(&mut app, LEFT, (0, 0));
+    assert!(matches!(app.overlay, Some(Overlay::ConfirmClose { .. })));
+    assert_eq!(app.root.leaves().len(), 3);
+}
+
+#[test]
+fn dialog_at_20x6_falls_back_and_esc_still_cancels() {
+    let mut app = app();
+    key(&mut app, KeyCode::Char('x'));
+    for (w, h) in [(20, 6), (0, 0)] {
+        let term = draw(&mut app, w, h);
+        if w > 0 {
+            let text: String = term
+                .backend()
+                .buffer()
+                .content
+                .iter()
+                .map(|c| c.symbol())
+                .collect();
+            assert!(text.contains("too small"), "{text:?}");
+        }
+    }
+    key(&mut app, KeyCode::Esc);
+    assert!(app.overlay.is_none());
+    assert_eq!(app.root.leaves().len(), 3);
+}
+
+#[test]
+fn every_dialog_button_center_activates_it() {
+    let mut app = app();
+    key(&mut app, KeyCode::Char('x'));
+    let cancel = center(&app, &Target::Button(DialogButton::Cancel));
+    mouse(&mut app, LEFT, cancel);
+    assert!(app.overlay.is_none());
+    assert_eq!(app.root.leaves().len(), 3);
+    key(&mut app, KeyCode::Char('L'));
+    let cancel = center(&app, &Target::Button(DialogButton::Cancel));
+    mouse(&mut app, LEFT, cancel);
+    assert!(app.overlay.is_none());
+    assert_eq!(app.root.leaves(), vec![1, 2, 3]);
+    key(&mut app, KeyCode::Char('L'));
+    key(&mut app, KeyCode::End);
+    let apply = center(&app, &Target::Button(DialogButton::Primary));
+    mouse(&mut app, LEFT, apply);
+    assert!(app.overlay.is_none());
+    assert_eq!(app.root.leaves().len(), 3, "three columns");
+    assert!(app.status.contains("layout"));
+}
+
+#[test]
+fn context_menu_keys_move_wrap_and_activate() {
+    let mut app = app();
+    key(&mut app, KeyCode::Char('m'));
+    key(&mut app, KeyCode::Up);
+    let Some(Overlay::Menu(menu)) = &app.overlay else {
+        panic!("menu open")
+    };
+    assert_eq!(menu.highlighted, 3, "up from the first wraps to the last");
+    key(&mut app, KeyCode::Home);
+    key(&mut app, KeyCode::Down);
+    key(&mut app, KeyCode::Enter);
+    assert!(app.overlay.is_none());
+    assert_eq!(app.root.leaves().len(), 4, "split down");
+}
+
+#[test]
+fn taskbar_button_menu_differs_from_title_and_desktop_menus() {
+    let mut app = desk_app();
+    let labels = |app: &App| -> Vec<String> {
+        let Some(Overlay::Menu(menu)) = &app.overlay else {
+            panic!("no menu")
+        };
+        menu.items.iter().map(|i| i.label.clone()).collect()
+    };
+    let f = frame_of(&app, 1);
+    mouse(&mut app, RIGHT, (f.x + 3, f.y));
+    let title = labels(&app);
+    key(&mut app, KeyCode::Esc);
+    mouse(&mut app, RIGHT, (78, 20));
+    let desktop = labels(&app);
+    key(&mut app, KeyCode::Esc);
+    let task = center(&app, &Target::TaskButton(1));
+    mouse(&mut app, RIGHT, task);
+    let taskbar = labels(&app);
+    assert!(taskbar.contains(&"Close window".to_string()), "{taskbar:?}");
+    assert_ne!(taskbar, title);
+    assert_ne!(taskbar, desktop);
+    assert_ne!(title, desktop);
+}
+
+fn sheet_items(n: usize) -> Vec<crate::mobile::SheetItem> {
+    (0..n)
+        .map(|i| crate::mobile::SheetItem {
+            label: format!("item {i}"),
+            action: crate::mobile::MAction::New,
+        })
+        .collect()
+}
+
+#[test]
+fn expanded_sheet_keeps_a_scrim_row_and_wheel_scrolls_inside() {
+    let mut app = phone(43, 21);
+    app.open_sheet("many".into(), sheet_items(20));
+    draw(&mut app, 43, 21);
+    tap(&mut app, MTarget::Sheet(SheetHit::Grabber));
+    let body = app
+        .hits
+        .rect_of(&m(MTarget::Sheet(SheetHit::Body)))
+        .unwrap();
+    assert_eq!(body.bottom(), 21);
+    assert_eq!(body.y, 1, "one scrim row stays visible when expanded");
+    let cancel = app
+        .hits
+        .rect_of(&m(MTarget::Sheet(SheetHit::Cancel)))
+        .unwrap();
+    let at = center(&app, &m(MTarget::Sheet(SheetHit::Item(1))));
+    for _ in 0..10 {
+        mouse(&mut app, MouseEventKind::ScrollDown, at);
+    }
+    assert!(
+        app.mobile.sheet.as_ref().unwrap().scroll >= 2,
+        "the wheel scrolls the sheet"
+    );
+    assert!(
+        app.hits
+            .rect_of(&m(MTarget::Sheet(SheetHit::Item(0))))
+            .is_none()
+    );
+    assert_eq!(
+        app.hits.rect_of(&m(MTarget::Sheet(SheetHit::Cancel))),
+        Some(cancel)
+    );
+    assert_eq!(app.mobile.scroll, 0, "the list behind did not scroll");
+}
+
+#[test]
+fn scrim_tap_over_a_row_closes_without_reaching_it() {
+    let mut app = phone(43, 21);
+    let row = app.hits.rect_of(&m(MTarget::Row(Item::Pane(1)))).unwrap();
+    tap(&mut app, MTarget::Overflow);
+    let body = app
+        .hits
+        .rect_of(&m(MTarget::Sheet(SheetHit::Body)))
+        .unwrap();
+    assert!(row.y < body.y, "the row is under the scrim");
+    mouse(&mut app, LEFT, (row.x + 2, row.y));
+    mouse(&mut app, UP, (row.x + 2, row.y));
+    assert!(app.mobile.sheet.is_none());
+    assert!(app.mobile.detail.is_none(), "the row behind did not react");
+}
+
+#[test]
+fn destructive_sheet_items_use_the_danger_style() {
+    let mut app = phone(43, 21);
+    app.open_sheet(
+        "pane".into(),
+        vec![
+            crate::mobile::SheetItem {
+                label: "split".into(),
+                action: crate::mobile::MAction::New,
+            },
+            crate::mobile::SheetItem {
+                label: "close".into(),
+                action: crate::mobile::MAction::ClosePane(2),
+            },
+        ],
+    );
+    let term = draw(&mut app, 43, 21);
+    let close = app
+        .hits
+        .rect_of(&m(MTarget::Sheet(SheetHit::Item(1))))
+        .unwrap();
+    let style = term.backend().buffer()[(close.x + 2, close.y)].style();
+    assert_eq!(style.fg, Some(app.theme.danger));
+}
+
+#[test]
+fn zero_item_sheet_still_has_grabber_title_and_cancel_at_24x6() {
+    let mut app = phone(24, 6);
+    app.open_sheet("empty".into(), vec![]);
+    let term = draw(&mut app, 24, 6);
+    for hit in [SheetHit::Grabber, SheetHit::Cancel] {
+        assert!(
+            app.hits.rect_of(&m(MTarget::Sheet(hit))).is_some(),
+            "{hit:?}"
+        );
+    }
+    let text: String = term
+        .backend()
+        .buffer()
+        .content
+        .iter()
+        .map(|c| c.symbol())
+        .collect();
+    assert!(
+        text.contains("empty") && text.contains("Cancel"),
+        "{text:?}"
+    );
+}
+
+#[test]
+fn undo_restores_position_and_focus_exactly() {
+    let mut app = phone(43, 21);
+    let leaves = app.root.leaves();
+    let root = app.root.clone();
+    app.focus = 2;
+    draw(&mut app, 43, 21);
+    tap(&mut app, MTarget::RowMore(Item::Pane(2)));
+    settle(&mut app);
+    tap(
+        &mut app,
+        MTarget::RowAction(crate::mobile::MAction::ClosePane(2)),
+    );
+    assert_ne!(app.root.leaves(), leaves);
+    tap(&mut app, MTarget::SnackUndo);
+    assert_eq!(app.root, root, "same tree position");
+    assert_eq!(app.focus, 2, "same focus");
+}
+
+#[test]
+fn overscroll_shows_the_pull_indicator_before_refreshing() {
+    let mut app = phone(43, 21);
+    let at = center(&app, &m(MTarget::Row(Item::Pane(1))));
+    mouse(&mut app, MouseEventKind::ScrollUp, at);
+    assert_eq!(app.mobile.pull, 1);
+    let term = draw(&mut app, 43, 21);
+    let text: String = term
+        .backend()
+        .buffer()
+        .content
+        .iter()
+        .map(|c| c.symbol())
+        .collect();
+    assert!(text.contains("pull to refresh"), "{text:?}");
+}
+
+#[test]
+fn reveal_animates_open_within_four_ticks() {
+    let mut app = phone(43, 21);
+    tap(&mut app, MTarget::RowMore(Item::Pane(2)));
+    let r = app.mobile.reveal.unwrap();
+    assert!(r.target > 0 && r.shown < r.target, "starts animating");
+    for _ in 0..4 {
+        app.tick();
+    }
+    let r = app.mobile.reveal.unwrap();
+    assert_eq!(r.shown, r.target, "open within 4 ticks");
+}
+
+#[test]
+fn short_drag_settles_closed_without_opening_the_detail() {
+    let mut app = phone(43, 21);
+    let row = app.hits.rect_of(&m(MTarget::Row(Item::Pane(1)))).unwrap();
+    let y = row.y;
+    mouse(&mut app, LEFT, (30, y));
+    mouse(&mut app, DRAG, (24, y));
+    assert_eq!(app.mobile.reveal.unwrap().shown, 6);
+    mouse(&mut app, UP, (24, y));
+    assert_eq!(
+        app.mobile.reveal.unwrap().target,
+        0,
+        "under half settles closed"
+    );
+    assert!(app.mobile.detail.is_none());
+}
+
+#[test]
+fn first_tap_on_another_row_only_closes_the_strip() {
+    let mut app = phone(43, 21);
+    tap(&mut app, MTarget::RowMore(Item::Pane(2)));
+    settle(&mut app);
+    tap(&mut app, MTarget::Row(Item::Pane(1)));
+    assert_eq!(app.mobile.reveal.unwrap().target, 0);
+    assert!(app.mobile.detail.is_none(), "first tap only closes");
+    settle(&mut app);
+    tap(&mut app, MTarget::Row(Item::Pane(1)));
+    assert_eq!(app.mobile.detail, Some(Item::Pane(1)));
+}
+
+#[test]
+fn deleting_the_revealed_item_drops_the_reveal() {
+    let mut app = phone(43, 21);
+    tap(&mut app, MTarget::RowMore(Item::Pane(2)));
+    settle(&mut app);
+    tap(
+        &mut app,
+        MTarget::RowAction(crate::mobile::MAction::ClosePane(2)),
+    );
+    assert!(
+        app.mobile
+            .reveal
+            .is_none_or(|r| r.item != Item::Pane(2) || r.target == 0)
+    );
+    let strip_cells = app
+        .hits
+        .entries()
+        .iter()
+        .filter(|(_, t)| matches!(t, Target::Mobile(MTarget::RowAction(_))))
+        .count();
+    assert_eq!(strip_cells, 0, "no strip on the next row");
+}
