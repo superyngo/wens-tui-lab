@@ -140,7 +140,7 @@ impl<A: Clone> Menu<A> {
         // Body first: the hit map is last-wins, so rows pushed after it shadow it and the
         // border cells still resolve to the menu (consumed, never passed through).
         push(rect, MenuHit::Body);
-        // Sticky cursor when the screen is shorter than the menu (`ui 7`).
+        // Sticky cursor when the screen is shorter than the menu (`ui.sticky-cursor`).
         let visible = usize::from(inner.height);
         let first = self.highlighted.saturating_sub(visible.saturating_sub(1));
         for (row, (index, item)) in self

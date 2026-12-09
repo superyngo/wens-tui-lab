@@ -465,7 +465,7 @@ impl App {
             }
             MAction::Desktop => self.mobile.force = false,
         }
-        // A pushed screen whose item is gone pops itself (`ui 5`: never show a dead target).
+        // A pushed screen whose item is gone pops itself (`ui.focus-visible`: never show a dead target).
         if let Some(item) = self.mobile.detail
             && !self.item_exists(item)
         {

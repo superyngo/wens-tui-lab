@@ -196,7 +196,7 @@ impl App {
             KeyCode::Char('L') | KeyCode::Char('l') => self.perform(Action::OpenLayout),
             KeyCode::Char('[') => self.nudge(-0.05),
             KeyCode::Char(']') => self.nudge(0.05),
-            // Keyboard path to the right-click menu (`ui 11`).
+            // Keyboard path to the right-click menu (`ui.overflow-scrolls`).
             KeyCode::Char('m') | KeyCode::Menu => {
                 if let Some(rect) = self.hits.rect_of(&Target::Pane(self.focus)) {
                     self.open_context(Target::Pane(self.focus), rect.x + 1, rect.y + 1);
@@ -408,7 +408,7 @@ impl App {
                     (MouseEventKind::ScrollUp, _) => highlighted = highlighted.saturating_sub(1),
                     (MouseEventKind::ScrollDown, _) => highlighted = (highlighted + 1).min(last),
                     (_, Some(Target::LayoutRow(i))) if left => {
-                        // Second click on the selected row applies it (`ui 15`).
+                        // Second click on the selected row applies it (`ui.toggle-close`).
                         if i == highlighted {
                             self.apply_preset(Preset::ALL[i]);
                             return;

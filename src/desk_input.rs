@@ -121,7 +121,7 @@ impl App {
                 let Some(win) = self.desk.get(id) else { return };
                 let on_top = self.desk.focus == Some(id) && self.desk.top_visible() == Some(id);
                 if win.state != WinState::Minimized && on_top {
-                    // Second click on the active window's button minimizes it (`ui 15`).
+                    // Second click on the active window's button minimizes it (`ui.toggle-close`).
                     self.desk.minimize(id);
                 } else {
                     self.desk.raise(id);

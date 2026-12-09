@@ -78,7 +78,7 @@ impl Theme {
         Style::new().fg(self.text).bg(self.panel_bg)
     }
 
-    /// The one strong focus treatment (`ui 5`).
+    /// The one strong focus treatment (`ui.focus-visible`).
     pub fn focus(&self) -> Style {
         if self.no_color {
             Style::new().add_modifier(Modifier::REVERSED | Modifier::BOLD)

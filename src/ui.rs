@@ -1,4 +1,4 @@
-//! Render: draws from state and returns the frame hit map; never mutates `App` (`ui 16`).
+//! Render: draws from state and returns the frame hit map; never mutates `App` (`ui.pure-render`).
 
 use ratatui::{
     Frame,
