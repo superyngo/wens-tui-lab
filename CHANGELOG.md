@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### 2026-12-09
+
+- docs!: adopt repo-guides 3.1.0, profile `dev` (from the frozen repo-docs): `CONTEXT.md` gains the `Guide:` line; new `AGENTS.md` from the instructions v4 template pins every MUST conduct rule of core and `dev` plus two repo rules (fix the skill when the lab disagrees; Termux check for mobile changes); `CLAUDE.md` is `@AGENTS.md`
+
 ### 2026-11-21
 
 - docs: lay down the repo-docs skeleton (`docs/reference/glossary.md` linking the `tui-components`
