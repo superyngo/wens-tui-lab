@@ -2569,3 +2569,128 @@ fn too_narrow_for_every_column_drops_low_priority_ones_but_never_the_first() {
     assert!(app.hits.rect_of(&gt(GTarget::TableHeader(2))).is_none());
     assert!(app.hits.rect_of(&gt(GTarget::TableHeader(3))).is_none());
 }
+
+// ------------------------------------------------------------------ palette
+
+use crate::app::Overlay as Ovl;
+
+fn palette_state(app: &App) -> &crate::palette::PaletteState {
+    match &app.overlay {
+        Some(Ovl::Palette(state)) => state,
+        other => panic!("palette not open: {other:?}"),
+    }
+}
+
+#[test]
+fn ctrl_p_opens_a_registry_scoped_to_the_mode_not_on_mobile() {
+    let mut app = app();
+    ctrl(&mut app, 'p');
+    palette_state(&app);
+    let entries = app.palette_entries();
+    let labels: Vec<&str> = entries.iter().map(|e| e.label.as_str()).collect();
+    assert!(labels.contains(&"Tiling workspace"));
+    assert!(labels.contains(&"Desktop"));
+    assert!(labels.contains(&"Gallery"));
+    assert!(labels.contains(&"Layout…"), "tile mode has Layout…");
+    assert!(
+        !labels.contains(&"New window"),
+        "desk-only entries stay out of tile mode"
+    );
+    assert!(labels.contains(&"Quit"));
+    let tiling = entries
+        .iter()
+        .find(|e| e.label == "Tiling workspace")
+        .unwrap();
+    assert!(!tiling.enabled, "already in tile mode");
+
+    let mut desk = App::new(Mode::Desk, Theme::dark());
+    draw(&mut desk, 80, 24);
+    ctrl(&mut desk, 'p');
+    let desk_entries = desk.palette_entries();
+    let desk_labels: Vec<&str> = desk_entries.iter().map(|e| e.label.as_str()).collect();
+    assert!(desk_labels.contains(&"New window"));
+    assert!(desk_labels.contains(&"Tile windows"));
+    assert!(desk_labels.contains(&"Cascade windows"));
+    assert_eq!(desk_labels.last(), Some(&"Quit"), "Quit stays last");
+
+    let mut phone = phone(43, 21);
+    ctrl(&mut phone, 'p');
+    assert!(phone.overlay.is_none(), "no palette on mobile");
+}
+
+#[test]
+fn typing_filters_by_fuzzy_subsequence_and_highlights_matches() {
+    let mut app = app();
+    ctrl(&mut app, 'p');
+    for c in "qt".chars() {
+        key(&mut app, KeyCode::Char(c));
+    }
+    let entries = app.palette_entries();
+    let matches = crate::palette::filter(&entries, &palette_state(&app).query);
+    assert_eq!(matches.len(), 1, "only Quit matches q…t");
+    assert_eq!(entries[matches[0].0].label, "Quit");
+    assert_eq!(matches[0].1, vec![0, 3], "q and t positions in \"Quit\"");
+}
+
+#[test]
+fn arrows_skip_disabled_entries_and_enter_runs_and_closes() {
+    let mut app = app();
+    ctrl(&mut app, 'p');
+    // "Tiling workspace" (index 0, disabled in tile mode) must be skipped going down from it.
+    assert_eq!(palette_state(&app).highlighted, 0);
+    let before = app.mode;
+    key(&mut app, KeyCode::Down);
+    let entries = app.palette_entries();
+    let matches = crate::palette::filter(&entries, "");
+    let hl = palette_state(&app).highlighted;
+    assert!(
+        entries[matches[hl].0].enabled,
+        "never lands on a disabled row"
+    );
+    assert_ne!(entries[matches[hl].0].label, "Tiling workspace");
+    assert_eq!(app.mode, before, "still just navigating, nothing ran yet");
+    key(&mut app, KeyCode::Enter);
+    assert!(app.overlay.is_none(), "closed after running");
+    assert_ne!(app.mode, before, "the highlighted mode switch ran");
+}
+
+#[test]
+fn esc_clears_the_query_first_then_closes_on_the_next_press() {
+    let mut app = app();
+    ctrl(&mut app, 'p');
+    key(&mut app, KeyCode::Char('x'));
+    assert_eq!(palette_state(&app).query, "x");
+    key(&mut app, KeyCode::Esc);
+    assert_eq!(palette_state(&app).query, "", "first esc clears the query");
+    key(&mut app, KeyCode::Esc);
+    assert!(app.overlay.is_none(), "second esc closes");
+}
+
+#[test]
+fn clicking_a_row_runs_it() {
+    let mut app = app();
+    ctrl(&mut app, 'p');
+    let entries = app.palette_entries();
+    let matches = crate::palette::filter(&entries, "");
+    let desktop_row = matches
+        .iter()
+        .position(|&(idx, _)| entries[idx].label == "Desktop")
+        .unwrap();
+    let at = center(
+        &app,
+        &Target::Palette(crate::palette::PaletteHit::Row(desktop_row)),
+    );
+    mouse(&mut app, LEFT, at);
+    assert!(app.overlay.is_none(), "closed after the click ran it");
+    assert_eq!(app.mode, Mode::Desk);
+}
+
+#[test]
+fn clicking_outside_the_palette_closes_it_without_acting() {
+    let mut app = app();
+    let before = app.mode;
+    ctrl(&mut app, 'p');
+    mouse(&mut app, LEFT, (0, 0));
+    assert!(app.overlay.is_none(), "click outside closes");
+    assert_eq!(app.mode, before, "but nothing ran");
+}

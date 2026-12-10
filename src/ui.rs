@@ -14,8 +14,9 @@ use crate::{
     desk::{self, WinButton, WinState},
     dialog::{self, DialogButton},
     gallery,
-    geom::{centered_rect, fit_width, truncate_to_width},
+    geom::{centered_rect, fit_width, text_width, truncate_to_width},
     hitmap::HitMap,
+    palette::{self, PaletteHit, PaletteState},
     tile::{self, Axis, Preset},
     toast::Level,
     tooltip,
@@ -66,6 +67,7 @@ pub fn render(frame: &mut Frame, app: &App) -> HitMap<Target> {
             render_confirm(buf, area, app, *pane, *focused, &mut hits)
         }
         Some(Overlay::Info { scroll }) => render_info(buf, area, app, *scroll, &mut hits),
+        Some(Overlay::Palette(state)) => render_palette(buf, area, app, state, &mut hits),
     }
     hits
 }
@@ -588,4 +590,82 @@ fn render_info(buf: &mut Buffer, area: Rect, app: &App, scroll: u16, hits: &mut 
     );
     Span::styled(label, theme.focus()).render(button, buf);
     hits.push(button, Target::Button(DialogButton::Cancel));
+}
+
+fn render_palette(
+    buf: &mut Buffer,
+    area: Rect,
+    app: &App,
+    state: &PaletteState,
+    hits: &mut HitMap<Target>,
+) {
+    let theme = &app.theme;
+    dialog::dim(buf, area);
+    let Some(rect) = centered_rect(area, 56, 12) else {
+        return too_small_fallback(buf, area, app);
+    };
+    let inner = dialog::frame(buf, rect, "palette", theme);
+    hits.push(rect, Target::Palette(PaletteHit::Body));
+    let [query, _, list] = Layout::vertical([
+        Constraint::Length(1),
+        Constraint::Length(1),
+        Constraint::Min(1),
+    ])
+    .areas(inner.inner(ratatui::layout::Margin::new(1, 0)));
+    let query_text = format!("> {}", state.query);
+    Paragraph::new(query_text)
+        .style(theme.panel())
+        .render(query, buf);
+    let before_cursor: String = state.query.chars().take(state.cursor).collect();
+    let cursor_x = query.x + text_width("> ") + text_width(&before_cursor);
+    if cursor_x < query.right() {
+        buf.set_style(
+            Rect::new(cursor_x, query.y, 1, 1),
+            Style::new().add_modifier(Modifier::REVERSED),
+        );
+    }
+    let entries = app.palette_entries();
+    let matches = palette::filter(&entries, &state.query);
+    let visible = usize::from(list.height);
+    let first = state.highlighted.saturating_sub(visible.saturating_sub(1));
+    for (row, (i, (idx, positions))) in matches
+        .iter()
+        .enumerate()
+        .skip(first)
+        .take(visible)
+        .enumerate()
+    {
+        let entry = &entries[*idx];
+        let row_rect = Rect::new(list.x, list.y + row as u16, list.width, 1);
+        let style = if i == state.highlighted {
+            theme.focus()
+        } else if entry.enabled {
+            theme.panel()
+        } else {
+            theme.panel().patch(theme.muted())
+        };
+        let hint_w = text_width(entry.hint);
+        let label_w = row_rect.width.saturating_sub(hint_w + 2);
+        let fitted = fit_width(&entry.label, label_w);
+        let mut spans = vec![Span::raw(" ")];
+        for (ci, ch) in fitted.chars().enumerate() {
+            let hit = positions.contains(&ci);
+            let cs = if hit {
+                style.add_modifier(Modifier::BOLD)
+            } else {
+                style
+            };
+            spans.push(Span::styled(ch.to_string(), cs));
+        }
+        if hint_w > 0 && row_rect.width > hint_w + 2 {
+            let hint_style = if i == state.highlighted {
+                style
+            } else {
+                style.patch(theme.muted())
+            };
+            spans.push(Span::styled(format!("{} ", entry.hint), hint_style));
+        }
+        Line::from(spans).style(style).render(row_rect, buf);
+        hits.push(row_rect, Target::Palette(PaletteHit::Row(i)));
+    }
 }

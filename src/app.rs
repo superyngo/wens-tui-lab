@@ -12,6 +12,7 @@ use crate::{
     hitmap::HitMap,
     menu::{Menu, MenuAnchor, MenuHit, MenuItem},
     mobile::{MTarget, Mobile},
+    palette::{PaletteHit, PaletteState},
     theme::Theme,
     tile::{self, Axis, Divider, Node, PaneId, Preset, SplitPath},
     toast::Toasts,
@@ -49,6 +50,7 @@ pub enum Target {
     /// A key-hint; a click sends its key (key-hint-bar.md).
     Hint(KeyEvent),
     Toast(u64),
+    Palette(PaletteHit),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -81,6 +83,7 @@ pub enum Overlay {
     Info {
         scroll: u16,
     },
+    Palette(PaletteState),
 }
 
 /// A divider drag session: geometry is captured at press and owns the pointer until release.
@@ -218,6 +221,9 @@ impl App {
             KeyCode::Char('x') if key.modifiers.contains(KeyModifiers::CONTROL) => {
                 self.toasts.dismiss_newest()
             }
+            KeyCode::Char('p') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                self.overlay = Some(Overlay::Palette(PaletteState::default()));
+            }
             _ if self.mode == Mode::Tile => self.tile_key(key),
             _ if self.mode == Mode::Gallery => self.gallery_key(key),
             _ => self.desk_key(key),
@@ -345,6 +351,82 @@ impl App {
                     _ => scroll,
                 };
                 Some(Overlay::Info { scroll })
+            }
+            Overlay::Palette(mut state) => {
+                let entries = self.palette_entries();
+                let matches = crate::palette::filter(&entries, &state.query);
+                match key.code {
+                    KeyCode::Esc if state.query.is_empty() => return,
+                    KeyCode::Esc => {
+                        state.query.clear();
+                        state.cursor = 0;
+                        state.highlighted = 0;
+                        Some(Overlay::Palette(state))
+                    }
+                    KeyCode::Enter => {
+                        if let Some(&(idx, _)) = matches.get(state.highlighted) {
+                            let entry = &entries[idx];
+                            if entry.enabled {
+                                let action = entry.action.clone();
+                                self.perform(action);
+                            }
+                        }
+                        return;
+                    }
+                    KeyCode::Up => {
+                        state.step(-1, &matches, &entries);
+                        Some(Overlay::Palette(state))
+                    }
+                    KeyCode::Down => {
+                        state.step(1, &matches, &entries);
+                        Some(Overlay::Palette(state))
+                    }
+                    KeyCode::Left => {
+                        state.left();
+                        Some(Overlay::Palette(state))
+                    }
+                    KeyCode::Right => {
+                        state.right();
+                        Some(Overlay::Palette(state))
+                    }
+                    KeyCode::Home => {
+                        state.home();
+                        Some(Overlay::Palette(state))
+                    }
+                    KeyCode::End => {
+                        state.end();
+                        Some(Overlay::Palette(state))
+                    }
+                    KeyCode::Backspace => {
+                        state.backspace();
+                        Some(Overlay::Palette(state))
+                    }
+                    KeyCode::Delete => {
+                        state.delete();
+                        Some(Overlay::Palette(state))
+                    }
+                    KeyCode::Char('a') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                        state.home();
+                        Some(Overlay::Palette(state))
+                    }
+                    KeyCode::Char('e') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                        state.end();
+                        Some(Overlay::Palette(state))
+                    }
+                    KeyCode::Char('u') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                        state.clear_to_start();
+                        Some(Overlay::Palette(state))
+                    }
+                    KeyCode::Char('w') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                        state.delete_word_back();
+                        Some(Overlay::Palette(state))
+                    }
+                    KeyCode::Char(c) if !key.modifiers.contains(KeyModifiers::CONTROL) => {
+                        state.insert(c);
+                        Some(Overlay::Palette(state))
+                    }
+                    _ => Some(Overlay::Palette(state)),
+                }
             }
         };
     }
@@ -522,6 +604,26 @@ impl App {
                 _ if left || right => None,
                 _ => Some(Overlay::Info { scroll }),
             },
+            Overlay::Palette(state) => {
+                let entries = self.palette_entries();
+                let matches = crate::palette::filter(&entries, &state.query);
+                match hit {
+                    Some(Target::Palette(PaletteHit::Row(i))) if left => {
+                        if let Some(&(idx, _)) = matches.get(i) {
+                            let entry = &entries[idx];
+                            if entry.enabled {
+                                let action = entry.action.clone();
+                                self.perform(action);
+                            }
+                        }
+                        return;
+                    }
+                    Some(Target::Palette(_)) => Some(Overlay::Palette(state)),
+                    // Click outside the palette closes it without acting.
+                    _ if left || right => None,
+                    _ => Some(Overlay::Palette(state)),
+                }
+            }
         };
     }
 
@@ -572,6 +674,23 @@ impl App {
             ),
             other => return self.desk_context(other),
         })
+    }
+
+    /// Command palette entries (`command-palette.md`): the status-bar context menu's items,
+    /// plus the desktop context menu's when in `Mode::Desk`, inserted before "Quit".
+    pub fn palette_entries(&self) -> Vec<MenuItem<Action>> {
+        let mut items = self
+            .context_items(&Target::StatusBar)
+            .map(|(_, items)| items)
+            .unwrap_or_default();
+        if self.mode == Mode::Desk
+            && let Some((_, desk_items)) = self.desk_context(&Target::Desktop)
+        {
+            let quit = items.pop();
+            items.extend(desk_items);
+            items.extend(quit);
+        }
+        items
     }
 
     pub fn open_context(&mut self, target: Target, x: u16, y: u16) {

@@ -35,7 +35,7 @@ pub struct Page {
     pub try_it: &'static str,
 }
 
-pub const PAGES: [Page; 16] = [
+pub const PAGES: [Page; 17] = [
     Page {
         name: "split panes",
         spec: "split-panes.md",
@@ -132,6 +132,12 @@ pub const PAGES: [Page; 16] = [
         lab: "src/table.rs; demo rows: this page",
         try_it: "↑↓ PgUp/PgDn Home/End or click a row; click a header or s/S to sort",
     },
+    Page {
+        name: "command palette",
+        spec: "command-palette.md",
+        lab: "src/palette.rs; registry: App::palette_entries",
+        try_it: "ctrl-p anywhere (not just here), or click the button below",
+    },
 ];
 
 pub const MENU_PAGE: usize = 2;
@@ -144,6 +150,7 @@ pub const CHOICE_PAGE: usize = 12;
 pub const CRUMB_PAGE: usize = 13;
 pub const TOOLTIP_PAGE: usize = 14;
 pub const TABLE_PAGE: usize = 15;
+pub const PALETTE_PAGE: usize = 16;
 
 pub const SIZES: [&str; 5] = ["small", "medium", "large", "ＸＬ 特大", "huge (n/a)"];
 
@@ -195,6 +202,7 @@ pub enum GTarget {
     TableRow(usize),
     /// The table body, for the wheel.
     TableBody,
+    OpenPalette,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -435,6 +443,7 @@ impl App {
                 }
                 KeyCode::Char('o') if self.gallery.active == MENU_PAGE => self.open_dropdown(),
                 KeyCode::Char('i') if self.gallery.active == MODAL_PAGE => self.open_info(),
+                KeyCode::Char('p') if self.gallery.active == PALETTE_PAGE => self.open_palette(),
                 KeyCode::Char('i') if self.gallery.active == TOAST_PAGE => {
                     self.demo_toast(Level::Info)
                 }
@@ -647,6 +656,7 @@ impl App {
                 }
                 GTarget::Dropdown => self.open_dropdown(),
                 GTarget::OpenInfo => self.open_info(),
+                GTarget::OpenPalette => self.open_palette(),
                 GTarget::Toast(level) => self.demo_toast(*level),
                 GTarget::JobToggle => gal.job.toggle(),
                 GTarget::JobCancel => gal.job.cancel(),
@@ -827,6 +837,10 @@ impl App {
 
     pub fn open_info(&mut self) {
         self.overlay = Some(Overlay::Info { scroll: 0 });
+    }
+
+    pub fn open_palette(&mut self) {
+        self.overlay = Some(Overlay::Palette(crate::palette::PaletteState::default()));
     }
 
     pub fn gallery_perform(&mut self, action: GAction) {
@@ -1402,6 +1416,7 @@ fn controls(gal: &Gallery) -> Vec<(&'static str, Option<GTarget>)> {
     match gal.active {
         MENU_PAGE => vec![(" ▾ pick a size (o) ", Some(GTarget::Dropdown))],
         MODAL_PAGE => vec![(" open info dialog (i) ", Some(GTarget::OpenInfo))],
+        PALETTE_PAGE => vec![(" open palette (p) ", Some(GTarget::OpenPalette))],
         TOAST_PAGE => vec![
             (" info (i) ", Some(GTarget::Toast(Level::Info))),
             (" warning (w) ", Some(GTarget::Toast(Level::Warning))),

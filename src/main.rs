@@ -10,6 +10,7 @@ mod hints;
 mod hitmap;
 mod menu;
 mod mobile;
+mod palette;
 mod progress;
 mod sidebar;
 mod table;

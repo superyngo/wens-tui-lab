@@ -114,6 +114,12 @@ pub fn bar(app: &App) -> Bar {
             h("↑↓", "scroll", None, 1),
             h("pgdn", "page", Some(KeyCode::PageDown), 2),
         ],
+        Some(Overlay::Palette(_)) => vec![
+            h("esc", "close", ESC, 0),
+            h("↵", "run", ENTER, 1),
+            h("↑↓", "move", None, 2),
+            h("type", "filter", None, 3),
+        ],
         None => match app.mode {
             Mode::Tile => vec![
                 h("q", "quit", ch('q'), 0),
@@ -135,6 +141,14 @@ pub fn bar(app: &App) -> Bar {
             label: "dismiss toast",
             press: Some(KeyEvent::new(KeyCode::Char('x'), KeyModifiers::CONTROL)),
             priority: 2,
+        });
+    }
+    if app.overlay.is_none() && !app.is_mobile() {
+        hints.push(Hint {
+            key: "ctrl-p",
+            label: "palette",
+            press: Some(KeyEvent::new(KeyCode::Char('p'), KeyModifiers::CONTROL)),
+            priority: 3,
         });
     }
     Bar { message, hints }
@@ -220,6 +234,7 @@ fn gallery_hints(app: &App) -> Vec<Hint> {
                 h("s", "sort", ch('s'), 2),
                 h("S", "reverse", ch('S'), 2),
             ]),
+            gallery::PALETTE_PAGE => hints.push(h("p", "open palette", ch('p'), 1)),
             gallery::TOAST_PAGE => hints.extend([
                 h("i", "info", ch('i'), 1),
                 h("w", "warning", ch('w'), 1),

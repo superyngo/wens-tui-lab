@@ -16,7 +16,7 @@ Profile: dev
   (Resolved 2026-10-14).
 - Status: stage a+b (skeleton, tiling), stage c (desktop windows), stage d (mobile view) and
   stage e (2-row touch targets) done; gallery mode (sidebar-nav, toggle-tree) added 2026-12-09;
-  key-hint bar, toast, progress/spinner, tabs, choice controls, breadcrumb, tooltip, table 2026-12-10.
+  key-hint bar, toast, progress/spinner, tabs, choice controls, breadcrumb, tooltip, table, command palette 2026-12-10.
 - Mobile view targets Termux: tap = press+release, swipe = wheel burst, no drag/right-click/long-press
   (skill contracts C12). Tap targets are at least 2 rows × 5 cols. Verified on a Termux device by the user (2026-10-14).
 - Remote: github.com/superyngo/wens-tui-lab (public, no CI/release workflow).

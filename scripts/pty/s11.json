@@ -1,0 +1,14 @@
+{"args": ["target/debug/wens-tui-lab"], "cols": 80, "rows": 24, "steps": [
+ ["key", "\u0010"], ["shot", "ctrl-p opens the palette over tile mode: every mode switch plus Layout… and Quit; Tiling workspace is muted since it's already active"],
+ ["key", "\u001b[B"], ["shot", "↓ skips the disabled Tiling workspace row, landing on Desktop"],
+ ["key", "lay"], ["shot", "typing fuzzy-filters to Layout…, matched letters bold"],
+ ["key", "\r"], ["shot", "↵ runs the highlighted entry and closes the palette; the Layout dialog opens"],
+ ["key", "\u001b"], ["shot", "esc closes the Layout dialog, back to the tile view"],
+ ["key", "\u0010"], ["shot", "re-opened, query cleared, highlighted back at row 0"],
+ ["mouse", 0, 20, 11, false], ["mouse", 0, 20, 11, true], ["shot", "clicking the Gallery row runs it and closes the palette; now in gallery mode"],
+ ["key", "\u0010"], ["shot", "ctrl-p works in gallery mode too; Gallery is now the muted row"],
+ ["key", "zzz"], ["shot", "a query with no match: the list is empty"],
+ ["key", "\u001b"], ["shot", "esc with a non-empty query just clears it, stays open"],
+ ["key", "\u001b"], ["shot", "esc on an empty query closes the palette"],
+ ["key", "\u0010"], ["mouse", 0, 2, 2, false], ["mouse", 0, 2, 2, true], ["shot", "clicking outside the palette closes it without running anything (still gallery mode)"]
+]}
