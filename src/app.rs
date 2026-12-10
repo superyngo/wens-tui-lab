@@ -14,6 +14,7 @@ use crate::{
     mobile::{MTarget, Mobile},
     theme::Theme,
     tile::{self, Axis, Divider, Node, PaneId, Preset, SplitPath},
+    toast::Toasts,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,6 +48,7 @@ pub enum Target {
     Gallery(GTarget),
     /// A key-hint; a click sends its key (key-hint-bar.md).
     Hint(KeyEvent),
+    Toast(u64),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -99,6 +101,7 @@ pub struct App {
     pub win_drag: Option<WinDrag>,
     pub mobile: Mobile,
     pub gallery: Gallery,
+    pub toasts: Toasts,
     /// Terminal size of the last frame; picks the mobile view (`mobile.rs`).
     pub size: (u16, u16),
     pub hover: Option<Target>,
@@ -130,6 +133,7 @@ impl App {
             win_drag: None,
             mobile: Mobile::default(),
             gallery: Gallery::default(),
+            toasts: Toasts::default(),
             size: (80, 24),
             hover: None,
             hits: HitMap::default(),
@@ -396,6 +400,10 @@ impl App {
         }
         match (m.kind, hit) {
             (MouseEventKind::Down(MouseButton::Left), Some(Target::Pane(id))) => self.focus = id,
+            // A click dismisses a toast; nothing else about it is interactive (toast.md).
+            (MouseEventKind::Down(MouseButton::Left), Some(Target::Toast(id))) => {
+                self.toasts.dismiss(id)
+            }
             (MouseEventKind::Down(MouseButton::Left), Some(Target::Divider(divider))) => {
                 let original = self.root.ratio(&divider.path).unwrap_or(0.5);
                 self.drag = Some(DividerDrag { divider, original });

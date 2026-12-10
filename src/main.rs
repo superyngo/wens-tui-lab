@@ -11,6 +11,7 @@ mod mobile;
 mod sidebar;
 mod theme;
 mod tile;
+mod toast;
 mod tree;
 mod ui;
 

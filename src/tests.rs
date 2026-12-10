@@ -1492,3 +1492,167 @@ fn a_divider_drag_shows_its_state_and_the_esc_hint() {
         "{text}"
     );
 }
+
+// ------------------------------------------------------------------------- toast
+
+use crate::toast::{INFO_TICKS, Level};
+
+fn toast_page() -> App {
+    let mut app = gallery(100, 24);
+    let at = center(&app, &gt(GTarget::Page(crate::gallery::TOAST_PAGE)));
+    mouse(&mut app, LEFT, at);
+    app
+}
+
+fn toast_rects(app: &App) -> Vec<(u64, Rect)> {
+    app.hits
+        .entries()
+        .iter()
+        .filter_map(|(r, t)| match t {
+            Target::Toast(id) => Some((*id, *r)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_toast_shows_in_the_bottom_right_corner_above_the_status_bar() {
+    let mut app = toast_page();
+    let at = center(&app, &gt(GTarget::Toast(Level::Error)));
+    mouse(&mut app, LEFT, at);
+    let term = draw(&mut app, 100, 24);
+    let rects = toast_rects(&app);
+    assert_eq!(rects.len(), 1);
+    let r = rects[0].1;
+    assert_eq!(r.bottom(), 23, "just above the status bar row");
+    assert_eq!(r.right(), 100 - crate::toast::MARGIN);
+    let first = row_text(&term, Rect::new(r.x + 1, r.y + 1, r.width - 2, 1));
+    assert!(first.contains("✗ build failed"), "{first:?}");
+}
+
+#[test]
+fn a_toast_never_takes_focus_and_esc_leaves_it() {
+    let mut app = toast_page();
+    key(&mut app, KeyCode::Char('w'));
+    assert_eq!(app.toasts.items.len(), 1);
+    assert!(!app.gallery.navigating);
+    key(&mut app, KeyCode::Tab);
+    assert!(app.gallery.navigating, "keys still reach the page");
+    key(&mut app, KeyCode::Esc);
+    assert_eq!(app.toasts.items.len(), 1, "esc is not for toasts");
+}
+
+#[test]
+fn info_expires_by_ticks_and_an_error_stays_until_clicked() {
+    let mut app = toast_page();
+    key(&mut app, KeyCode::Char('i'));
+    key(&mut app, KeyCode::Char('e'));
+    assert!(app.wants_tick());
+    for _ in 0..INFO_TICKS {
+        app.tick();
+    }
+    draw(&mut app, 100, 24);
+    assert_eq!(app.toasts.items.len(), 1);
+    assert_eq!(app.toasts.items[0].level, Level::Error);
+    assert!(!app.wants_tick(), "a sticky toast needs no ticks");
+    let (_, r) = toast_rects(&app)[0];
+    mouse(&mut app, LEFT, (r.x + 2, r.y + 1));
+    assert!(app.toasts.items.is_empty());
+    assert!(toast_rects(&app).is_empty());
+}
+
+#[test]
+fn pointing_at_a_toast_pauses_its_countdown() {
+    let mut app = toast_page();
+    key(&mut app, KeyCode::Char('i'));
+    let (_, r) = toast_rects(&app)[0];
+    mouse(&mut app, MouseEventKind::Moved, (r.x + 2, r.y + 1));
+    for _ in 0..INFO_TICKS * 2 {
+        app.tick();
+    }
+    assert_eq!(app.toasts.items.len(), 1);
+    mouse(&mut app, MouseEventKind::Moved, (1, 1));
+    for _ in 0..INFO_TICKS {
+        app.tick();
+    }
+    assert!(app.toasts.items.is_empty());
+}
+
+#[test]
+fn an_overlay_covers_a_toast_and_owns_the_mouse() {
+    let mut app = toast_page();
+    key(&mut app, KeyCode::Char('e'));
+    let (_, r) = toast_rects(&app)[0];
+    // A context menu opened over the toast is drawn and hit on top of it.
+    app.open_context(Target::StatusBar, r.x + 1, r.y);
+    draw(&mut app, 100, 24);
+    let menu = app
+        .hits
+        .entries()
+        .iter()
+        .find_map(|(m, t)| matches!(t, Target::Menu(_)).then_some(*m))
+        .unwrap();
+    let overlap = (menu.x.max(r.x) + 1, menu.y.max(r.y) + 1);
+    assert!(matches!(
+        app.hits.hit(overlap.0, overlap.1),
+        Some(Target::Menu(_))
+    ));
+    // A click on the uncovered part of the toast goes to the menu (which closes), not the toast.
+    let free = (r.right() - 2, r.bottom() - 1);
+    assert_eq!(
+        app.hits.hit(free.0, free.1),
+        Some(Target::Toast(app.toasts.items[0].id))
+    );
+    mouse(&mut app, LEFT, free);
+    assert!(app.overlay.is_none());
+    assert_eq!(app.toasts.items.len(), 1);
+}
+
+#[test]
+fn levels_read_without_color_and_wide_text_stays_whole() {
+    let mut app = gallery_with(Theme::mono(), 100, 24);
+    let at = center(&app, &gt(GTarget::Page(crate::gallery::TOAST_PAGE)));
+    mouse(&mut app, LEFT, at);
+    for c in ['i', 'w', 'e'] {
+        key(&mut app, KeyCode::Char(c));
+    }
+    let term = draw(&mut app, 100, 24);
+    let mut firsts = vec![];
+    for (_, r) in toast_rects(&app) {
+        firsts.push(row_text(&term, Rect::new(r.x + 2, r.y + 1, r.width - 4, 1)));
+    }
+    let glyphs: Vec<String> = firsts.iter().map(|l| l.chars().take(2).collect()).collect();
+    assert_eq!(glyphs, vec!["✗ ", "! ", "i "], "newest first: {firsts:?}");
+    let (_, r) = toast_rects(&app)[0];
+    let both = row_text(&term, Rect::new(r.x + 2, r.y + 1, r.width - 4, 1))
+        + &row_text(&term, Rect::new(r.x + 2, r.y + 2, r.width - 4, 1));
+    assert!(both.replace(' ', "").contains("ＷＩＤＥ"), "{both:?}");
+}
+
+#[test]
+fn the_mobile_view_draws_no_toast_and_keeps_it_queued() {
+    let mut app = toast_page();
+    key(&mut app, KeyCode::Char('i'));
+    draw(&mut app, 43, 20);
+    assert!(toast_rects(&app).is_empty());
+    for _ in 0..INFO_TICKS * 2 {
+        app.tick();
+    }
+    assert_eq!(app.toasts.items.len(), 1, "no countdown while unseen");
+    draw(&mut app, 100, 24);
+    assert_eq!(toast_rects(&app).len(), 1);
+}
+
+#[test]
+fn toasts_fit_small_desktop_screens() {
+    for (w, h) in [(65u16, 6u16), (65, 8), (80, 7), (200, 50)] {
+        let mut app = toast_page();
+        for c in ['i', 'w', 'e', 'e'] {
+            key(&mut app, KeyCode::Char(c));
+        }
+        draw(&mut app, w, h);
+        for (_, r) in toast_rects(&app) {
+            assert!(r.right() <= w && r.bottom() < h, "{w}x{h}: {r:?}");
+        }
+    }
+}

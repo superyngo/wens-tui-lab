@@ -16,6 +16,7 @@ use crate::{
     geom::{centered_rect, fit_width, truncate_to_width},
     hitmap::HitMap,
     tile::{self, Axis, Preset},
+    toast::Level,
 };
 
 pub const MIN_W: u16 = 24;
@@ -47,6 +48,8 @@ pub fn render(frame: &mut Frame, app: &App) -> HitMap<Target> {
         Mode::Gallery => crate::gallery::render(buf, work, app, &mut hits),
     }
     render_bar(buf, bar, app, &mut hits);
+    // Toasts: above content, below every overlay (toast.md).
+    render_toasts(buf, work, app, &mut hits);
     match &app.overlay {
         None => {}
         Some(Overlay::Menu(menu)) => {
@@ -339,6 +342,44 @@ fn render_bar(buf: &mut Buffer, bar: Rect, app: &App, hits: &mut HitMap<Target>)
         if let Some(target) = target {
             hits.push(rect, target);
         }
+    }
+}
+
+fn render_toasts(buf: &mut Buffer, area: Rect, app: &App, hits: &mut HitMap<Target>) {
+    let theme = &app.theme;
+    for (id, rect) in crate::toast::layout(&app.toasts, area) {
+        let Some(t) = app.toasts.items.iter().find(|t| t.id == id) else {
+            continue;
+        };
+        let border = match t.level {
+            Level::Info => theme.muted(),
+            Level::Warning => theme.accent(),
+            Level::Error => Style::new().fg(theme.danger).add_modifier(Modifier::BOLD),
+        };
+        let hovered = app.hover == Some(Target::Toast(id));
+        Clear.render(rect, buf);
+        let block = Block::bordered()
+            .border_type(if hovered {
+                BorderType::Thick
+            } else {
+                BorderType::Plain
+            })
+            .border_style(border)
+            .style(theme.panel());
+        let inner = block.inner(rect);
+        block.render(rect, buf);
+        let text = Rect::new(
+            inner.x + 1,
+            inner.y,
+            inner.width.saturating_sub(2),
+            inner.height,
+        );
+        let lines: Vec<Line> = crate::toast::wrap(&crate::toast::label(t), text.width)
+            .into_iter()
+            .map(Line::raw)
+            .collect();
+        Paragraph::new(lines).render(text, buf);
+        hits.push(rect, Target::Toast(id));
     }
 }
 

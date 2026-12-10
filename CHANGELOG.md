@@ -4,6 +4,7 @@
 
 ### 2026-12-10
 
+- feat: toast (`src/toast.rs`) and a gallery toast page (`i` / `w` / `e` or its buttons): bottom-right stack above the status bar, newest in the corner, at most 3 (an error outlives older notices), info 3 s / warning 5 s / error until clicked, pointing pauses the countdown, level glyph readable without color, wrap to 2 lines with `…`; drawn above content and below overlays, never focused; not drawn and not counting down in the mobile view
 - feat: key-hint bar (`src/hints.rs`): the status bar's hints are derived from state (mode, overlay, drag, focused window, gallery page) instead of fixed strings; a narrow bar drops whole hints by priority (`q quit` / `esc` last); clicking a hint sends its key, ctrl included, even over a modal; a result message shows on the left until the next key or click; README skill-reference table fixed (stray blank line split it)
 - fix: keys on a zero-item bottom sheet no longer panic; Up/Down/j/k and Enter do nothing there (L1)
 

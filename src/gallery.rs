@@ -18,6 +18,7 @@ use crate::{
     hitmap::HitMap,
     menu::{Menu, MenuAnchor, MenuItem},
     sidebar::{self, SidebarState},
+    toast::Level,
     tree::{self, Status, TreeNode, TreeState},
 };
 
@@ -28,7 +29,7 @@ pub struct Page {
     pub try_it: &'static str,
 }
 
-pub const PAGES: [Page; 9] = [
+pub const PAGES: [Page; 10] = [
     Page {
         name: "split panes",
         spec: "split-panes.md",
@@ -83,11 +84,18 @@ pub const PAGES: [Page; 9] = [
         lab: "src/mobile.rs push_row, set_reveal",
         try_it: "F3, then ⋯ on a row or ←",
     },
+    Page {
+        name: "toast",
+        spec: "toast.md",
+        lab: "src/toast.rs; triggers: this page",
+        try_it: "i / w / e or the buttons below; point at a toast to pause it, click to dismiss",
+    },
 ];
 
 pub const MENU_PAGE: usize = 2;
 pub const MODAL_PAGE: usize = 3;
 pub const SIDEBAR_PAGE: usize = 4;
+pub const TOAST_PAGE: usize = 9;
 
 pub const SIZES: [&str; 5] = ["small", "medium", "large", "ＸＬ 特大", "huge (n/a)"];
 
@@ -113,6 +121,7 @@ pub enum GTarget {
     SectionDivider(Rect),
     Dropdown,
     OpenInfo,
+    Toast(Level),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -317,6 +326,15 @@ impl App {
                 }
                 KeyCode::Char('o') if self.gallery.active == MENU_PAGE => self.open_dropdown(),
                 KeyCode::Char('i') if self.gallery.active == MODAL_PAGE => self.open_info(),
+                KeyCode::Char('i') if self.gallery.active == TOAST_PAGE => {
+                    self.demo_toast(Level::Info)
+                }
+                KeyCode::Char('w') if self.gallery.active == TOAST_PAGE => {
+                    self.demo_toast(Level::Warning)
+                }
+                KeyCode::Char('e') if self.gallery.active == TOAST_PAGE => {
+                    self.demo_toast(Level::Error)
+                }
                 KeyCode::Char('r') => self.gallery_reload(),
                 _ => {}
             }
@@ -435,6 +453,7 @@ impl App {
                 }
                 GTarget::Dropdown => self.open_dropdown(),
                 GTarget::OpenInfo => self.open_info(),
+                GTarget::Toast(level) => self.demo_toast(*level),
                 GTarget::Section(_) => {}
             },
             _ => {}
@@ -497,6 +516,15 @@ impl App {
         };
         self.overlay = Menu::open("size", MenuAnchor::Below(trigger), Self::dropdown_items())
             .map(Overlay::Menu);
+    }
+
+    pub fn demo_toast(&mut self, level: Level) {
+        let text = match level {
+            Level::Info => "settings saved",
+            Level::Warning => "disk 92% full on /Volumes/Home: clean up soon or builds will fail",
+            Level::Error => "build failed: 3 errors in src/ＷＩＤＥ.rs (click to dismiss)",
+        };
+        self.toasts.push(level, text);
     }
 
     pub fn open_info(&mut self) {
@@ -728,22 +756,33 @@ fn render_page(buf: &mut Buffer, area: Rect, app: &App, hits: &mut HitMap<Target
     Paragraph::new(lines)
         .wrap(Wrap { trim: true })
         .render(inner, buf);
-    // The page's live control sits on the last inner row.
-    let label = match gal.active {
-        MENU_PAGE => " ▾ pick a size (o) ",
-        MODAL_PAGE => " open info dialog (i) ",
-        _ => return,
-    };
+    // The page's live controls sit on its last inner row.
     if inner.height == 0 {
         return;
     }
-    let w = text_width(label).min(inner.width);
-    let rect = Rect::new(inner.x, inner.bottom() - 1, w, 1);
-    Span::styled(label, theme.panel().patch(theme.accent())).render(rect, buf);
-    let target = if gal.active == MENU_PAGE {
-        GTarget::Dropdown
-    } else {
-        GTarget::OpenInfo
-    };
-    hits.push(rect, g(target));
+    let mut x = inner.x;
+    for (label, target) in controls(gal.active) {
+        let w = text_width(label).min(inner.right().saturating_sub(x));
+        if w == 0 {
+            break;
+        }
+        let rect = Rect::new(x, inner.bottom() - 1, w, 1);
+        Span::styled(label, theme.panel().patch(theme.accent())).render(rect, buf);
+        hits.push(rect, g(target));
+        x += w + 1;
+    }
+}
+
+/// Live controls of a page; most pages point to another mode and have none.
+fn controls(page: usize) -> Vec<(&'static str, GTarget)> {
+    match page {
+        MENU_PAGE => vec![(" ▾ pick a size (o) ", GTarget::Dropdown)],
+        MODAL_PAGE => vec![(" open info dialog (i) ", GTarget::OpenInfo)],
+        TOAST_PAGE => vec![
+            (" info (i) ", GTarget::Toast(Level::Info)),
+            (" warning (w) ", GTarget::Toast(Level::Warning)),
+            (" error (e) ", GTarget::Toast(Level::Error)),
+        ],
+        _ => vec![],
+    }
 }

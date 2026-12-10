@@ -249,13 +249,22 @@ impl App {
     /// Something is animating or timing out, so the loop should tick instead of blocking.
     pub fn wants_tick(&self) -> bool {
         let m = &self.mobile;
-        self.is_mobile()
-            && (m.snack.is_some()
-                || m.refreshing > 0
-                || m.reveal.is_some_and(|r| r.shown != r.target))
+        // Toasts only show (and so only count down) in the desktop view.
+        (!self.is_mobile() && self.toasts.wants_tick())
+            || self.is_mobile()
+                && (m.snack.is_some()
+                    || m.refreshing > 0
+                    || m.reveal.is_some_and(|r| r.shown != r.target))
     }
 
     pub fn tick(&mut self) {
+        if !self.is_mobile() {
+            let hovered = match self.hover {
+                Some(Target::Toast(id)) => Some(id),
+                _ => None,
+            };
+            self.toasts.tick(hovered);
+        }
         let m = &mut self.mobile;
         if let Some(snack) = &mut m.snack {
             snack.ticks = snack.ticks.saturating_sub(1);
