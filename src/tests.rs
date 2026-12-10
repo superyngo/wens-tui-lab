@@ -1794,3 +1794,16 @@ fn the_progress_page_survives_tiny_screens() {
         draw(&mut app, w, h);
     }
 }
+
+#[test]
+fn a_full_taskbar_never_pushes_out_quit() {
+    let mut app = desk_app();
+    for _ in 0..6 {
+        key(&mut app, KeyCode::Char('n'));
+    }
+    for w in [65u16, 70, 80] {
+        let term = draw(&mut app, w, 24);
+        let text = bar_text(&term, &app);
+        assert!(text.trim_end().ends_with("q quit"), "{w}: {text}");
+    }
+}

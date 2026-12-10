@@ -9,6 +9,7 @@ last checked against the tree — not when it was opened.
 
 | ID | Opened | Verified | Pri | Finding | Evidence | Effort | Acceptance |
 |---|---|---|---|---|---|---|---|
+| L2 | 2026-12-10 | 2026-12-10 | P3 | Gallery mode's status bar shows the desk taskbar (one button per desk window), crowding the key hints; it belongs to desk mode only | `src/ui.rs` `render_bar`: the `else` branch of `if app.mode == Mode::Tile` also runs for `Mode::Gallery`; `scripts/pty/s7.json` shots | S | Bug protocol: report, approval before the fix; then gallery's bar has no taskbar and a test says so |
 
 ## Pending verification
 

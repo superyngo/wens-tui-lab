@@ -250,9 +250,16 @@ fn render_bar(buf: &mut Buffer, bar: Rect, app: &App, hits: &mut HitMap<Target>)
     let theme = &app.theme;
     buf.set_style(bar, theme.panel());
     hits.push(bar, Target::StatusBar);
+    let bar_state = crate::hints::bar(app);
+    let limit = bar
+        .right()
+        .saturating_sub(crate::hints::reserved(&bar_state.hints));
     let mut x = bar.x;
     let mut button = |buf: &mut Buffer, text: &str, style, target: Target| {
-        let w = crate::geom::text_width(text).min(bar.right().saturating_sub(x));
+        let w = crate::geom::text_width(text).min(limit.saturating_sub(x));
+        if w == 0 {
+            return;
+        }
         let rect = Rect::new(x, bar.y, w, 1);
         Span::styled(text.to_string(), style).render(rect, buf);
         hits.push(rect, target);
@@ -308,7 +315,6 @@ fn render_bar(buf: &mut Buffer, bar: Rect, app: &App, hits: &mut HitMap<Target>)
         }
     }
     let rest = Rect::new(x, bar.y, bar.right().saturating_sub(x), 1);
-    let bar_state = crate::hints::bar(app);
     let placed = crate::hints::layout(bar_state.message.as_deref(), &bar_state.hints, rest.width);
     if let Some(message) = &bar_state.message
         && placed.message > 0

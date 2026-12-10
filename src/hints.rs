@@ -194,6 +194,16 @@ fn gallery_hints(app: &App) -> Vec<Hint> {
     hints
 }
 
+/// Columns the priority-0 hints need, gap included. The bar's other contents (mode tabs,
+/// taskbar) stop short of this, so `q quit` / `esc` can never be pushed out.
+pub fn reserved(hints: &[Hint]) -> u16 {
+    hints
+        .iter()
+        .filter(|h| h.priority == 0)
+        .map(|h| h.width() + GAP)
+        .sum()
+}
+
 /// Lay out the message and hints in `width` columns. Hints are kept in priority order
 /// (ties: listed order) until the next one does not fit; then the rest are dropped, so a
 /// lower-priority hint never shows while a higher one is hidden. The message gets what is

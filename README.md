@@ -55,7 +55,7 @@ until the next key or click.
 click at the centers of rects taken from the hit map. To exercise the real binary in a pty,
 `scripts/pty_drive.py` sends keys and SGR mouse sequences and prints the screen as
 the `pyte` terminal emulator sees it. Run it with `uv run --with pyte python3 scripts/pty_drive.py scripts/pty/s1.json`
-(`s1`–`s3` tile, `s4` desk, `s5` mobile at 43×39 then 43×21, `s6` gallery). Steps: `key`, `mouse`, `tap` (press +
+(`s1`–`s3` tile, `s4` desk, `s5` mobile at 43×39 then 43×21, `s6` gallery, `s7` key hints, toasts and the progress job at 120×40). Steps: `key`, `mouse`, `tap` (press +
 release, like Termux), `wheel` (a burst, like a Termux swipe), `resize` (like the soft keyboard
 opening), `shot`. Known emulator limitation: if a wide glyph is partly overwritten, pyte leaves
 orphaned continuation cells, which the dump shows as `?`. Real terminals clear both halves, and the
