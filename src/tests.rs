@@ -1656,3 +1656,141 @@ fn toasts_fit_small_desktop_screens() {
         }
     }
 }
+
+// ------------------------------------------------------------- progress / spinner
+
+use crate::progress::{FRAMES, JobState, PREPARE_TICKS, TOTAL};
+
+fn progress_page() -> App {
+    let mut app = gallery(100, 40);
+    let at = center(&app, &gt(GTarget::Page(crate::gallery::PROGRESS_PAGE)));
+    mouse(&mut app, LEFT, at);
+    app
+}
+
+/// The page's job rows: (state line, gauge line), read from the frame.
+fn job_rows(app: &mut App) -> (String, String) {
+    let (w, h) = app.size;
+    let term = draw(app, w, h);
+    let toggle = rect(app, &gt(GTarget::JobToggle));
+    let width = w - toggle.x - 1;
+    let state = row_text(&term, Rect::new(toggle.x, toggle.y - 2, width, 1));
+    let gauge = row_text(&term, Rect::new(toggle.x, toggle.y - 1, width, 1));
+    (state, gauge)
+}
+
+fn ticks(app: &mut App, n: u32) {
+    for _ in 0..n {
+        app.tick();
+    }
+}
+
+#[test]
+fn an_unknown_size_shows_a_spinner_and_no_bar() {
+    let mut app = progress_page();
+    let at = center(&app, &gt(GTarget::JobToggle));
+    mouse(&mut app, LEFT, at);
+    ticks(&mut app, 3);
+    let (state, gauge) = job_rows(&mut app);
+    assert!(
+        state.starts_with(FRAMES[3]) && state.contains("preparing"),
+        "{state:?}"
+    );
+    assert!(!gauge.contains('█') && !gauge.contains('%'), "{gauge:?}");
+}
+
+#[test]
+fn a_known_size_shows_a_gauge_with_its_percentage() {
+    let mut app = progress_page();
+    key(&mut app, KeyCode::Enter);
+    ticks(&mut app, PREPARE_TICKS + TOTAL / 2);
+    let (state, gauge) = job_rows(&mut app);
+    assert!(
+        state.contains("copying") && state.contains("20/40"),
+        "{state:?}"
+    );
+    assert!(gauge.contains("50%"), "{gauge:?}");
+    let filled = gauge.chars().filter(|c| *c == '█').count();
+    let width = gauge.chars().count();
+    assert!(
+        filled.abs_diff(width / 2) <= 3,
+        "{filled} of {width}: {gauge:?}"
+    );
+}
+
+#[test]
+fn the_spinner_moves_one_frame_per_tick_and_stops_when_paused() {
+    let mut app = progress_page();
+    key(&mut app, KeyCode::Enter);
+    let mut seen = vec![];
+    for _ in 0..3 {
+        seen.push(job_rows(&mut app).0.chars().next().unwrap());
+        app.tick();
+    }
+    assert_eq!(
+        seen.iter().collect::<std::collections::HashSet<_>>().len(),
+        3
+    );
+    key(&mut app, KeyCode::Enter);
+    assert_eq!(app.gallery.job.state, JobState::Paused);
+    assert!(!app.wants_tick(), "a paused job needs no ticks");
+    let before = job_rows(&mut app).0;
+    ticks(&mut app, 5);
+    assert_eq!(job_rows(&mut app).0, before);
+    assert!(before.contains("paused"));
+}
+
+#[test]
+fn cancel_is_valid_only_while_the_job_runs_or_is_paused() {
+    let mut app = progress_page();
+    let x_hint = hint_target(KeyCode::Char('x'));
+    assert!(app.hits.rect_of(&gt(GTarget::JobCancel)).is_none());
+    draw(&mut app, 140, 40);
+    assert!(app.hits.rect_of(&x_hint).is_none());
+    key(&mut app, KeyCode::Enter);
+    draw(&mut app, 140, 40);
+    assert!(app.hits.rect_of(&x_hint).is_some());
+    let at = center(&app, &gt(GTarget::JobCancel));
+    mouse(&mut app, LEFT, at);
+    assert_eq!(app.gallery.job.state, JobState::Cancelled);
+    assert!(app.hits.rect_of(&gt(GTarget::JobCancel)).is_none());
+    assert!(!app.wants_tick());
+}
+
+#[test]
+fn finishing_raises_one_toast_and_start_runs_again_from_zero() {
+    let mut app = progress_page();
+    key(&mut app, KeyCode::Enter);
+    // Leave the page: the job keeps running.
+    let at = center(&app, &gt(GTarget::Page(0)));
+    mouse(&mut app, LEFT, at);
+    ticks(&mut app, PREPARE_TICKS + TOTAL + 10);
+    assert_eq!(app.gallery.job.state, JobState::Done);
+    let finished: Vec<_> = app
+        .toasts
+        .items
+        .iter()
+        .filter(|t| t.text.starts_with("copy finished"))
+        .collect();
+    assert_eq!(finished.len(), 1);
+    let at = center(&app, &gt(GTarget::Page(crate::gallery::PROGRESS_PAGE)));
+    mouse(&mut app, LEFT, at);
+    let (state, gauge) = job_rows(&mut app);
+    assert!(
+        state.starts_with('✓') && gauge.contains("100%"),
+        "{state:?} {gauge:?}"
+    );
+    key(&mut app, KeyCode::Enter);
+    assert_eq!(app.gallery.job.ticks, 0);
+    assert_eq!(app.gallery.job.state, JobState::Running);
+}
+
+#[test]
+fn the_progress_page_survives_tiny_screens() {
+    for (w, h) in [(65u16, 6u16), (65, 9), (66, 24), (24, 6), (0, 0)] {
+        let mut app = progress_page();
+        key(&mut app, KeyCode::Enter);
+        ticks(&mut app, PREPARE_TICKS + 5);
+        draw(&mut app, w, h);
+    }
+}

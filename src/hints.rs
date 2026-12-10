@@ -168,6 +168,12 @@ fn gallery_hints(app: &App) -> Vec<Hint> {
         match gal.active {
             gallery::MENU_PAGE => hints.push(h("o", "pick a size", ch('o'), 1)),
             gallery::MODAL_PAGE => hints.push(h("i", "info dialog", ch('i'), 1)),
+            gallery::PROGRESS_PAGE => {
+                hints.push(h("↵", gal.job.toggle_label(), ENTER, 1));
+                if gal.job.can_cancel() {
+                    hints.push(h("x", "cancel", ch('x'), 1));
+                }
+            }
             gallery::TOAST_PAGE => hints.extend([
                 h("i", "info", ch('i'), 1),
                 h("w", "warning", ch('w'), 1),

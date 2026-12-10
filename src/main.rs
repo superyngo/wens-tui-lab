@@ -8,6 +8,7 @@ mod hints;
 mod hitmap;
 mod menu;
 mod mobile;
+mod progress;
 mod sidebar;
 mod theme;
 mod tile;

@@ -250,7 +250,8 @@ impl App {
     pub fn wants_tick(&self) -> bool {
         let m = &self.mobile;
         // Toasts only show (and so only count down) in the desktop view.
-        (!self.is_mobile() && self.toasts.wants_tick())
+        self.gallery.job.running()
+            || (!self.is_mobile() && self.toasts.wants_tick())
             || self.is_mobile()
                 && (m.snack.is_some()
                     || m.refreshing > 0
@@ -264,6 +265,11 @@ impl App {
                 _ => None,
             };
             self.toasts.tick(hovered);
+        }
+        // The demo job is work, not decoration: it runs whatever is on screen.
+        if self.gallery.job.tick() {
+            self.toasts
+                .push(crate::toast::Level::Info, "copy finished: 40 files");
         }
         let m = &mut self.mobile;
         if let Some(snack) = &mut m.snack {

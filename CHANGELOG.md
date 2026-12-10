@@ -4,6 +4,7 @@
 
 ### 2026-12-10
 
+- feat: progress / spinner (`src/progress.rs`) and a gallery page with a demo job (`↵` start / pause / resume, `x` cancel, or its buttons): braille spinner while the size is unknown (no fake bar), then a built-in `Gauge` with a percentage label that drops below 10 columns; frames come from the tick count; paused and cancelled jobs stop ticking and keep a muted bar; cancel is muted and unclickable when not valid; the job runs off-page and raises one toast when done
 - feat: toast (`src/toast.rs`) and a gallery toast page (`i` / `w` / `e` or its buttons): bottom-right stack above the status bar, newest in the corner, at most 3 (an error outlives older notices), info 3 s / warning 5 s / error until clicked, pointing pauses the countdown, level glyph readable without color, wrap to 2 lines with `…`; drawn above content and below overlays, never focused; not drawn and not counting down in the mobile view
 - feat: key-hint bar (`src/hints.rs`): the status bar's hints are derived from state (mode, overlay, drag, focused window, gallery page) instead of fixed strings; a narrow bar drops whole hints by priority (`q quit` / `esc` last); clicking a hint sends its key, ctrl included, even over a modal; a result message shows on the left until the next key or click; README skill-reference table fixed (stray blank line split it)
 - fix: keys on a zero-item bottom sheet no longer panic; Up/Down/j/k and Enter do nothing there (L1)

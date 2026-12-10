@@ -9,7 +9,7 @@ use ratatui::{
     layout::Rect,
     style::Style,
     text::{Line, Span},
-    widgets::{Block, Paragraph, Widget, Wrap},
+    widgets::{Block, Gauge, Paragraph, Widget, Wrap},
 };
 
 use crate::{
@@ -17,6 +17,7 @@ use crate::{
     geom::{fit_width, text_width, truncate_to_width},
     hitmap::HitMap,
     menu::{Menu, MenuAnchor, MenuItem},
+    progress::{self, Job},
     sidebar::{self, SidebarState},
     toast::Level,
     tree::{self, Status, TreeNode, TreeState},
@@ -29,7 +30,7 @@ pub struct Page {
     pub try_it: &'static str,
 }
 
-pub const PAGES: [Page; 10] = [
+pub const PAGES: [Page; 11] = [
     Page {
         name: "split panes",
         spec: "split-panes.md",
@@ -90,12 +91,19 @@ pub const PAGES: [Page; 10] = [
         lab: "src/toast.rs; triggers: this page",
         try_it: "i / w / e or the buttons below; point at a toast to pause it, click to dismiss",
     },
+    Page {
+        name: "progress / spinner",
+        spec: "progress-spinner.md",
+        lab: "src/progress.rs; demo job: this page",
+        try_it: "↵ starts a job: a spinner while its size is unknown, then a gauge; x cancels",
+    },
 ];
 
 pub const MENU_PAGE: usize = 2;
 pub const MODAL_PAGE: usize = 3;
 pub const SIDEBAR_PAGE: usize = 4;
 pub const TOAST_PAGE: usize = 9;
+pub const PROGRESS_PAGE: usize = 10;
 
 pub const SIZES: [&str; 5] = ["small", "medium", "large", "ＸＬ 特大", "huge (n/a)"];
 
@@ -122,6 +130,8 @@ pub enum GTarget {
     Dropdown,
     OpenInfo,
     Toast(Level),
+    JobToggle,
+    JobCancel,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -196,6 +206,8 @@ pub struct Gallery {
     pub navigating: bool,
     pub drag: Option<GDrag>,
     pub choice: Option<usize>,
+    /// The progress page's demo job.
+    pub job: Job,
 }
 
 fn node(id: &str, status: Status, children: Vec<TreeNode<String>>) -> TreeNode<String> {
@@ -254,6 +266,7 @@ impl Default for Gallery {
             navigating: true,
             drag: None,
             choice: None,
+            job: Job::default(),
         }
     }
 }
@@ -334,6 +347,10 @@ impl App {
                 }
                 KeyCode::Char('e') if self.gallery.active == TOAST_PAGE => {
                     self.demo_toast(Level::Error)
+                }
+                KeyCode::Enter if self.gallery.active == PROGRESS_PAGE => self.gallery.job.toggle(),
+                KeyCode::Char('x') if self.gallery.active == PROGRESS_PAGE => {
+                    self.gallery.job.cancel()
                 }
                 KeyCode::Char('r') => self.gallery_reload(),
                 _ => {}
@@ -454,6 +471,8 @@ impl App {
                 GTarget::Dropdown => self.open_dropdown(),
                 GTarget::OpenInfo => self.open_info(),
                 GTarget::Toast(level) => self.demo_toast(*level),
+                GTarget::JobToggle => gal.job.toggle(),
+                GTarget::JobCancel => gal.job.cancel(),
                 GTarget::Section(_) => {}
             },
             _ => {}
@@ -760,28 +779,93 @@ fn render_page(buf: &mut Buffer, area: Rect, app: &App, hits: &mut HitMap<Target
     if inner.height == 0 {
         return;
     }
+    if gal.active == PROGRESS_PAGE && inner.height >= 3 {
+        render_job(
+            buf,
+            Rect::new(inner.x, inner.bottom() - 3, inner.width, 2),
+            app,
+        );
+    }
     let mut x = inner.x;
-    for (label, target) in controls(gal.active) {
+    for (label, target) in controls(gal) {
         let w = text_width(label).min(inner.right().saturating_sub(x));
         if w == 0 {
             break;
         }
         let rect = Rect::new(x, inner.bottom() - 1, w, 1);
-        Span::styled(label, theme.panel().patch(theme.accent())).render(rect, buf);
-        hits.push(rect, g(target));
+        // A control that does nothing now is muted and not clickable.
+        let style = match target {
+            Some(_) => theme.panel().patch(theme.accent()),
+            None => theme.panel().patch(theme.muted()),
+        };
+        Span::styled(label, style).render(rect, buf);
+        if let Some(target) = target {
+            hits.push(rect, g(target));
+        }
         x += w + 1;
     }
 }
 
-/// Live controls of a page; most pages point to another mode and have none.
-fn controls(page: usize) -> Vec<(&'static str, GTarget)> {
-    match page {
-        MENU_PAGE => vec![(" ▾ pick a size (o) ", GTarget::Dropdown)],
-        MODAL_PAGE => vec![(" open info dialog (i) ", GTarget::OpenInfo)],
+/// Two rows: state line (spinner or still mark, word, count), then the gauge — drawn only
+/// once the size is known.
+fn render_job(buf: &mut Buffer, area: Rect, app: &App) {
+    let theme = &app.theme;
+    let job = &app.gallery.job;
+    let count = job
+        .done()
+        .map(|d| format!("  {d}/{}", progress::TOTAL))
+        .unwrap_or_default();
+    let line = Line::from(vec![
+        Span::styled(job.glyph(), theme.accent()),
+        Span::raw(format!(" {}", job.word())),
+        Span::styled(count, theme.muted()),
+    ]);
+    Paragraph::new(line).render(Rect::new(area.x, area.y, area.width, 1), buf);
+    let Some(ratio) = job.ratio() else {
+        return;
+    };
+    let bar = Rect::new(area.x, area.y + 1, area.width, 1);
+    // A stopped job keeps its bar, muted, so the user sees where it stopped.
+    let style = if job.running() || job.state == progress::JobState::Done {
+        theme.accent()
+    } else {
+        theme.muted()
+    };
+    let mut gauge = Gauge::default()
+        .ratio(ratio)
+        .use_unicode(true)
+        .gauge_style(style)
+        .label("");
+    if let Some(label) = progress::gauge_label(ratio, bar.width) {
+        gauge = gauge.label(label);
+    }
+    gauge.render(bar, buf);
+}
+
+/// Live controls of a page (`None` = shown but not valid now); most pages point to another
+/// mode and have none.
+fn controls(gal: &Gallery) -> Vec<(&'static str, Option<GTarget>)> {
+    match gal.active {
+        MENU_PAGE => vec![(" ▾ pick a size (o) ", Some(GTarget::Dropdown))],
+        MODAL_PAGE => vec![(" open info dialog (i) ", Some(GTarget::OpenInfo))],
         TOAST_PAGE => vec![
-            (" info (i) ", GTarget::Toast(Level::Info)),
-            (" warning (w) ", GTarget::Toast(Level::Warning)),
-            (" error (e) ", GTarget::Toast(Level::Error)),
+            (" info (i) ", Some(GTarget::Toast(Level::Info))),
+            (" warning (w) ", Some(GTarget::Toast(Level::Warning))),
+            (" error (e) ", Some(GTarget::Toast(Level::Error))),
+        ],
+        PROGRESS_PAGE => vec![
+            (
+                match gal.job.toggle_label() {
+                    "pause" => " pause (↵) ",
+                    "resume" => " resume (↵) ",
+                    _ => " start (↵) ",
+                },
+                Some(GTarget::JobToggle),
+            ),
+            (
+                " cancel (x) ",
+                gal.job.can_cancel().then_some(GTarget::JobCancel),
+            ),
         ],
         _ => vec![],
     }
