@@ -1,4 +1,5 @@
 mod app;
+mod breadcrumb;
 mod choice;
 mod desk;
 mod desk_input;

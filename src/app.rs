@@ -440,7 +440,7 @@ impl App {
         self.overlay = match overlay {
             Overlay::Menu(mut menu) => match (kind, hit) {
                 // Second click on the trigger closes (`ui.toggle-close`).
-                (_, Some(Target::Gallery(GTarget::Dropdown))) if left => None,
+                (_, Some(Target::Gallery(GTarget::Dropdown | GTarget::CrumbMore))) if left => None,
                 (MouseEventKind::ScrollUp, Some(Target::Menu(_))) => {
                     menu.step(-1);
                     Some(Overlay::Menu(menu))

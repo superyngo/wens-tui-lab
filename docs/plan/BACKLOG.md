@@ -41,4 +41,4 @@ that would promote it to Open, and the date it was last re-read.
 
 | ID | Finding | Closed by |
 |---|---|---|
-| L1 | Zero-item bottom sheet panicked on Up/Down/j/k (`% 0`, usize underflow) and Enter (`items[0]`); reproduced by a test (panic at `src/mobile.rs:683`), not reachable from the app's own sheets | fix commit of 2026-12-10: guards in `mobile_key` sheet branch; test `empty_sheet_keys_are_no_ops` |
+| L1 | Zero-item bottom sheet panicked on Up/Down/j/k (`% 0`, usize underflow) and Enter (`items[0]`); reproduced by a test (panic at `src/mobile.rs:683`), not reachable from the app's own sheets | `948a0c8`: guards in `mobile_key` sheet branch; test `empty_sheet_keys_are_no_ops` |

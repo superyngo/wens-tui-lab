@@ -206,6 +206,12 @@ fn gallery_hints(app: &App) -> Vec<Hint> {
                 }
                 hints.push(h("↑↓", "move", None, 2));
             }
+            gallery::CRUMB_PAGE => {
+                let focused = gal.tree.focused.clone().unwrap_or_default();
+                if crate::breadcrumb::path(&gal.roots, &focused).len() >= 2 {
+                    hints.push(h("⌫", "up", Some(KeyCode::Backspace), 1));
+                }
+            }
             gallery::TOAST_PAGE => hints.extend([
                 h("i", "info", ch('i'), 1),
                 h("w", "warning", ch('w'), 1),

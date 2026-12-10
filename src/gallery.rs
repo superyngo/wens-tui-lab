@@ -14,6 +14,7 @@ use ratatui::{
 
 use crate::{
     app::{Action, App, Overlay, Target},
+    breadcrumb::{self, Seg},
     choice::{self, Choices, Row},
     geom::{fit_width, text_width, truncate_to_width},
     hitmap::HitMap,
@@ -32,7 +33,7 @@ pub struct Page {
     pub try_it: &'static str,
 }
 
-pub const PAGES: [Page; 13] = [
+pub const PAGES: [Page; 14] = [
     Page {
         name: "split panes",
         spec: "split-panes.md",
@@ -111,6 +112,12 @@ pub const PAGES: [Page; 13] = [
         lab: "src/choice.rs; demo form: this page",
         try_it: "↑↓ move, space or ↵ changes the row, ← → pick a radio option; or click",
     },
+    Page {
+        name: "breadcrumb",
+        spec: "breadcrumb.md",
+        lab: "src/breadcrumb.rs; path of the tree's focused node: this page",
+        try_it: "pick a node in the tree; click a segment or ⌫ to go up, … lists folded ones",
+    },
 ];
 
 pub const MENU_PAGE: usize = 2;
@@ -120,6 +127,7 @@ pub const TOAST_PAGE: usize = 9;
 pub const PROGRESS_PAGE: usize = 10;
 pub const TABS_PAGE: usize = 11;
 pub const CHOICE_PAGE: usize = 12;
+pub const CRUMB_PAGE: usize = 13;
 
 pub const SIZES: [&str; 5] = ["small", "medium", "large", "ＸＬ 特大", "huge (n/a)"];
 
@@ -157,11 +165,19 @@ pub enum GTarget {
     ChoiceRow(usize),
     /// One option of the radio row.
     ChoiceOption(usize),
+    /// Breadcrumb segment at this depth (never the current node).
+    Crumb(usize),
+    /// The folded middle of the breadcrumb.
+    CrumbMore,
+    /// The breadcrumb row; its width decides what the `…` menu lists.
+    CrumbBar,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GAction {
     Pick(usize),
+    /// Go to the breadcrumb ancestor at this depth.
+    Crumb(usize),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -261,6 +277,15 @@ pub fn demo_tree() -> Vec<TreeNode<String>> {
                     vec![
                         node("src/widgets/menu.rs", Idle, vec![]),
                         node("src/widgets/dialog.rs", Error, vec![]),
+                        node(
+                            "src/widgets/表單 forms",
+                            Idle,
+                            vec![node(
+                                "src/widgets/表單 forms/日期選擇器 date_picker.rs",
+                                Idle,
+                                vec![],
+                            )],
+                        ),
                     ],
                 ),
             ],
@@ -410,6 +435,12 @@ impl App {
                     let delta = if key.code == KeyCode::Left { -1 } else { 1 };
                     self.gallery.choices.pick(delta);
                 }
+                KeyCode::Backspace if self.gallery.active == CRUMB_PAGE => {
+                    let path = self.crumb_path();
+                    if path.len() >= 2 {
+                        self.crumb_go(path.len() - 2);
+                    }
+                }
                 KeyCode::Char('r') => self.gallery_reload(),
                 _ => {}
             }
@@ -553,7 +584,15 @@ impl App {
                         .unwrap_or(0);
                     gal.choices.theme = *k;
                 }
-                GTarget::Section(_) | GTarget::TabBar => {}
+                GTarget::Crumb(depth) => {
+                    gal.navigating = false;
+                    self.crumb_go(*depth);
+                }
+                GTarget::CrumbMore => {
+                    gal.navigating = false;
+                    self.open_crumb_menu();
+                }
+                GTarget::Section(_) | GTarget::TabBar | GTarget::CrumbBar => {}
             },
             _ => {}
         }
@@ -640,6 +679,52 @@ impl App {
         self.gallery.tabs.follow(&tabs::TITLES, width);
     }
 
+    /// Ids from a root to the tree's focused node.
+    fn crumb_path(&self) -> Vec<String> {
+        let gal = &self.gallery;
+        let focused = gal.tree.focused.clone().unwrap_or_default();
+        breadcrumb::path(&gal.roots, &focused)
+    }
+
+    /// Focus the ancestor at `depth` in the tree and keep it in the tree's view.
+    fn crumb_go(&mut self, depth: usize) {
+        let Some(id) = self.crumb_path().get(depth).cloned() else {
+            return;
+        };
+        let height = self.section_rows(1);
+        let gal = &mut self.gallery;
+        gal.tree.focused = Some(id);
+        let rows = gal.tree.rows(&gal.roots);
+        let at = gal.tree.cursor(&rows).unwrap_or(0);
+        gal.tree.scroll = follow(gal.tree.scroll, at, height);
+    }
+
+    /// `…`: a dropdown of the folded segments, outermost first.
+    fn open_crumb_menu(&mut self) {
+        let Some(trigger) = self.hits.rect_of(&g(GTarget::CrumbMore)) else {
+            return;
+        };
+        let path = self.crumb_path();
+        let names = breadcrumb::labels(&self.gallery.roots, &path);
+        let refs: Vec<&str> = names.iter().map(String::as_str).collect();
+        let width = self
+            .hits
+            .rect_of(&g(GTarget::CrumbBar))
+            .map_or(0, |r| r.width);
+        let hidden = breadcrumb::layout(&refs, width)
+            .into_iter()
+            .find_map(|(seg, _, _)| match seg {
+                Seg::More(depths) => Some(depths),
+                Seg::Crumb(_) => None,
+            })
+            .unwrap_or_default();
+        let items = hidden
+            .into_iter()
+            .map(|d| MenuItem::new(names[d].clone(), "", Action::Gallery(GAction::Crumb(d))))
+            .collect();
+        self.overlay = Menu::open("path", MenuAnchor::Below(trigger), items).map(Overlay::Menu);
+    }
+
     pub fn open_info(&mut self) {
         self.overlay = Some(Overlay::Info { scroll: 0 });
     }
@@ -650,6 +735,7 @@ impl App {
                 self.gallery.choice = Some(i);
                 self.status = format!("size: {}", SIZES[i]);
             }
+            GAction::Crumb(depth) => self.crumb_go(depth),
         }
     }
 }
@@ -897,6 +983,14 @@ fn render_page(buf: &mut Buffer, area: Rect, app: &App, hits: &mut HitMap<Target
             hits,
         );
     }
+    if gal.active == CRUMB_PAGE {
+        render_crumbs(
+            buf,
+            Rect::new(inner.x, inner.bottom() - 1, inner.width, 1),
+            app,
+            hits,
+        );
+    }
     let mut x = inner.x;
     for (label, target) in controls(gal) {
         let w = text_width(label).min(inner.right().saturating_sub(x));
@@ -1005,6 +1099,46 @@ fn render_choices(buf: &mut Buffer, area: Rect, app: &App, hits: &mut HitMap<Tar
                 hits.push(at, g(GTarget::ChoiceOption(k)));
                 x += w + 2;
             }
+        }
+    }
+}
+
+/// One row: links to the ancestors, `…` for folded ones, the current node last (not a link).
+fn render_crumbs(buf: &mut Buffer, area: Rect, app: &App, hits: &mut HitMap<Target>) {
+    let theme = &app.theme;
+    let gal = &app.gallery;
+    buf.set_style(area, theme.panel());
+    hits.push(area, g(GTarget::CrumbBar));
+    let focused = gal.tree.focused.clone().unwrap_or_default();
+    let path = breadcrumb::path(&gal.roots, &focused);
+    let names = breadcrumb::labels(&gal.roots, &path);
+    let refs: Vec<&str> = names.iter().map(String::as_str).collect();
+    let placed = breadcrumb::layout(&refs, area.width);
+    let last = placed.len().saturating_sub(1);
+    for (n, (seg, x, w)) in placed.iter().enumerate() {
+        if *w == 0 {
+            break;
+        }
+        let rect = Rect::new(area.x + x, area.y, *w, 1);
+        let (text, target) = match seg {
+            Seg::Crumb(d) if n == last => (names[*d].clone(), None),
+            Seg::Crumb(d) => (names[*d].clone(), Some(GTarget::Crumb(*d))),
+            Seg::More(_) => (breadcrumb::MORE.to_string(), Some(GTarget::CrumbMore)),
+        };
+        let hover = target.is_some() && app.hover == target.clone().map(g);
+        let style = match target {
+            None => theme.panel().add_modifier(ratatui::style::Modifier::BOLD),
+            Some(_) if hover => theme.panel().patch(theme.accent()).patch(theme.hover()),
+            Some(_) => theme.panel().patch(theme.accent()),
+        };
+        Span::styled(truncate_to_width(&text, *w), style).render(rect, buf);
+        if let Some(target) = target {
+            hits.push(rect, g(target));
+        }
+        if n < last {
+            let sx = rect.right();
+            let sw = text_width(breadcrumb::SEP).min(area.right().saturating_sub(sx));
+            Span::styled(breadcrumb::SEP, theme.muted()).render(Rect::new(sx, area.y, sw, 1), buf);
         }
     }
 }

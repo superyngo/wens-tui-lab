@@ -1,0 +1,13 @@
+{"args": ["target/debug/wens-tui-lab", "gallery"], "cols": 120, "rows": 40, "steps": [
+ ["key", "jjjjjjjjjjj\r"], ["shot", "tabs page: seven tabs fit at 120 cols, tab 1 active"],
+ ["key", "\u001b[C"], ["key", "7"], ["shot", "tab 7 active, pane 7/7; hints: ← prev tab"],
+ ["resize", 80, 40], ["shot", "80 cols: row scrolls, ‹ on the left, about still in view"],
+ ["key", "1"], ["shot", "back to tab 1: › on the right"],
+ ["resize", 120, 40],
+ ["key", "\tj\r"], ["shot", "checkbox / radio / toggle page: all [-], cursor on row 1"],
+ ["key", " "], ["key", "\u001b[B\u001b[B\u001b[B\u001b[B"], ["key", "\u001b[C"], ["shot", "all [x] after space; cursor on theme, light picked; hints: space next, ←→ pick"],
+ ["key", "\u001b[B\u001b[B\u001b[B"], ["key", " "], ["shot", "cursor stops on sync (disabled row skipped); sync [off]"],
+ ["key", "\tj\r"], ["key", "\t\tjjjjjjj"], ["key", "\u001b"], ["shot", "breadcrumb page: src › widgets › 表單 forms › 日期選擇器 date_picker.rs"],
+ ["resize", 80, 40], ["shot", "80 cols: src › … › 表單 forms › 日期選擇器 date_picker.rs"],
+ ["key", "\u007f"], ["shot", "⌫: up to 表單 forms; full path fits again"]
+]}

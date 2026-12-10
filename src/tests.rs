@@ -2165,3 +2165,135 @@ fn narrow_radio_row_clips_options_without_overlap() {
     let text = choice_row(&mut app, row_index(CRow::Theme));
     assert!(text.trim_end().ends_with('…'), "{text}");
 }
+
+// ------------------------------------------------------------------ breadcrumb
+
+const DEEP: &str = "src/widgets/表單 forms/日期選擇器 date_picker.rs";
+
+fn crumb_page(w: u16, focused: &str) -> App {
+    let mut app = gallery(w, 40);
+    let at = center(&app, &gt(GTarget::Page(crate::gallery::CRUMB_PAGE)));
+    mouse(&mut app, LEFT, at);
+    app.gallery.tree.focused = Some(focused.into());
+    draw(&mut app, w, 40);
+    app
+}
+
+fn crumb_row(app: &mut App) -> String {
+    let (w, h) = app.size;
+    let r = rect(app, &gt(GTarget::CrumbBar));
+    let term = draw(app, w, h);
+    row_text(&term, r).trim_end().to_string()
+}
+
+#[test]
+fn breadcrumb_layout_folds_the_middle_then_cuts_the_current() {
+    use crate::breadcrumb::{Seg, layout};
+    let labels = ["src", "widgets", "表單 forms", "日期選擇器 date_picker.rs"];
+    let full = layout(&labels, 60);
+    assert_eq!(full.len(), 4);
+    assert_eq!(
+        full[3],
+        (Seg::Crumb(3), 29, 25),
+        "wide glyphs count two columns"
+    );
+    let folded = layout(&labels, 50);
+    assert_eq!(folded[1].0, Seg::More(vec![1]));
+    assert_eq!(folded.last().unwrap().0, Seg::Crumb(3));
+    let tight = layout(&labels, 30);
+    assert_eq!(tight[0].0, Seg::More(vec![0, 1, 2]), "{tight:?}");
+    assert_eq!(tight[1], (Seg::Crumb(3), 4, 25));
+    let cut = layout(&labels, 12);
+    assert_eq!(cut[1], (Seg::Crumb(3), 4, 8), "current node cut to fit");
+    assert_eq!(layout(&["src"], 2), vec![(Seg::Crumb(0), 0, 2)]);
+}
+
+#[test]
+fn breadcrumb_shows_the_tree_focus_with_links_to_ancestors() {
+    let mut app = crumb_page(100, DEEP);
+    assert_eq!(
+        crumb_row(&mut app),
+        "src › widgets › 表單 forms › 日期選擇器 date_picker.rs"
+    );
+    for d in 0..3 {
+        assert!(
+            app.hits.rect_of(&gt(GTarget::Crumb(d))).is_some(),
+            "link {d}"
+        );
+    }
+    assert!(
+        app.hits.rect_of(&gt(GTarget::Crumb(3))).is_none(),
+        "current is not a link"
+    );
+    let at = center(&app, &gt(GTarget::TreeRow("docs/README.md".into())));
+    mouse(&mut app, LEFT, at);
+    assert_eq!(crumb_row(&mut app), "docs › README.md", "follows the tree");
+}
+
+#[test]
+fn clicking_a_segment_focuses_that_ancestor() {
+    let mut app = crumb_page(100, DEEP);
+    let at = center(&app, &gt(GTarget::Crumb(1)));
+    mouse(&mut app, LEFT, at);
+    assert_eq!(app.gallery.tree.focused.as_deref(), Some("src/widgets"));
+    assert!(
+        app.hits
+            .rect_of(&gt(GTarget::TreeRow("src/widgets".into())))
+            .is_some()
+    );
+    assert_eq!(crumb_row(&mut app), "src › widgets");
+}
+
+#[test]
+fn backspace_goes_up_and_stops_at_a_root() {
+    let mut app = crumb_page(160, DEEP);
+    let term = draw(&mut app, 160, 40);
+    assert!(bar_text(&term, &app).contains("⌫ up"));
+    for want in ["src/widgets/表單 forms", "src/widgets", "src", "src"] {
+        key(&mut app, KeyCode::Backspace);
+        assert_eq!(app.gallery.tree.focused.as_deref(), Some(want));
+    }
+    let term = draw(&mut app, 160, 40);
+    assert!(
+        !bar_text(&term, &app).contains("⌫ up"),
+        "nothing above a root"
+    );
+}
+
+#[test]
+fn folded_middle_opens_a_menu_of_hidden_segments() {
+    let mut app = crumb_page(80, DEEP);
+    assert_eq!(
+        crumb_row(&mut app),
+        "src › … › 表單 forms › 日期選擇器 date_picker.rs"
+    );
+    let at = center(&app, &gt(GTarget::CrumbMore));
+    mouse(&mut app, LEFT, at);
+    let Some(Overlay::Menu(menu)) = &app.overlay else {
+        panic!("menu open");
+    };
+    let names: Vec<&str> = menu.items.iter().map(|i| i.label.as_str()).collect();
+    assert_eq!(names, ["widgets"]);
+    mouse(&mut app, LEFT, at);
+    assert!(app.overlay.is_none(), "second click on … closes");
+    mouse(&mut app, LEFT, at);
+    key(&mut app, KeyCode::Enter);
+    assert!(app.overlay.is_none());
+    assert_eq!(app.gallery.tree.focused.as_deref(), Some("src/widgets"));
+}
+
+#[test]
+fn very_narrow_breadcrumb_keeps_the_current_node() {
+    let mut app = crumb_page(80, DEEP);
+    app.gallery.sidebar.width = 45;
+    draw(&mut app, 80, 40);
+    let row = crumb_row(&mut app);
+    assert!(row.starts_with("… › 日期選擇器"), "{row}");
+    assert!(app.hits.rect_of(&gt(GTarget::Crumb(0))).is_none());
+    let at = center(&app, &gt(GTarget::CrumbMore));
+    mouse(&mut app, LEFT, at);
+    let Some(Overlay::Menu(menu)) = &app.overlay else {
+        panic!("menu open");
+    };
+    assert_eq!(menu.items.len(), 3, "every ancestor is in the menu");
+}
