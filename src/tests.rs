@@ -1335,3 +1335,160 @@ fn empty_sheet_keys_are_no_ops() {
     key(&mut app, KeyCode::Esc);
     assert!(app.mobile.sheet.is_none());
 }
+
+// ------------------------------------------------------------------ key-hint bar
+
+fn hint_target(code: KeyCode) -> Target {
+    Target::Hint(KeyEvent::new(code, KeyModifiers::NONE))
+}
+
+fn bar_text(term: &Terminal<TestBackend>, app: &App) -> String {
+    let (w, h) = app.size;
+    row_text(term, Rect::new(0, h - 1, w, 1))
+}
+
+/// Display column where `needle` starts in `text`.
+fn col_of(text: &str, needle: &str) -> u16 {
+    let at = text
+        .find(needle)
+        .unwrap_or_else(|| panic!("{needle:?} in {text:?}"));
+    unicode_width::UnicodeWidthStr::width(&text[..at]) as u16
+}
+
+#[test]
+fn hints_follow_the_state_they_describe() {
+    let mut app = app();
+    let term = draw(&mut app, 120, 24);
+    let text = bar_text(&term, &app);
+    assert!(
+        text.contains("x close") && text.contains("q quit"),
+        "{text}"
+    );
+    app.open_context(Target::Pane(app.focus), 2, 2);
+    let term = draw(&mut app, 120, 24);
+    let text = bar_text(&term, &app);
+    assert!(
+        text.contains("esc close") && text.contains("↵ choose") && !text.contains("x close"),
+        "{text}"
+    );
+}
+
+#[test]
+fn desk_window_keys_vanish_when_no_window_is_focused() {
+    let mut app = desk_app();
+    let term = draw(&mut app, 160, 24);
+    assert!(bar_text(&term, &app).contains("x close"));
+    app.desk.focus = None;
+    let term = draw(&mut app, 160, 24);
+    let text = bar_text(&term, &app);
+    assert!(
+        !text.contains("x close") && text.contains("n new"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_narrow_bar_shows_only_whole_hints_and_keeps_quit() {
+    for w in [65u16, 72, 80, 100, 140] {
+        let mut app = app();
+        let term = draw(&mut app, w, 24);
+        let text = bar_text(&term, &app);
+        assert!(text.contains("q quit"), "{w}: {text}");
+        let bar = crate::hints::bar(&app);
+        let mut shown = 0;
+        for hint in &bar.hints {
+            let Some(press) = hint.press else { continue };
+            if let Some(r) = app.hits.rect_of(&Target::Hint(press)) {
+                shown += 1;
+                assert_eq!(row_text(&term, r), format!("{} {}", hint.key, hint.label));
+                assert!(r.right() <= w);
+            }
+        }
+        assert!(shown >= 1);
+        // Nothing cut: the bar never ends in an ellipsis without a message.
+        assert!(!text.trim_end().ends_with('…'), "{w}: {text}");
+    }
+}
+
+#[test]
+fn clicking_a_hint_sends_its_key_even_over_a_modal() {
+    let mut app = app();
+    draw(&mut app, 120, 24);
+    let x = center(&app, &hint_target(KeyCode::Char('x')));
+    mouse(&mut app, LEFT, x);
+    assert!(matches!(app.overlay, Some(Overlay::ConfirmClose { .. })));
+    let esc = center(&app, &hint_target(KeyCode::Esc));
+    mouse(&mut app, LEFT, esc);
+    assert!(app.overlay.is_none());
+    assert_eq!(app.root.leaves().len(), 3);
+}
+
+#[test]
+fn a_family_hint_is_not_clickable_and_a_ctrl_hint_sends_the_modifier() {
+    let mut app = gallery(200, 24);
+    let term = draw(&mut app, 200, 24);
+    let text = bar_text(&term, &app);
+    let x = col_of(&text, "↑↓ move") + 1;
+    assert_eq!(app.hits.hit(x, 23), Some(Target::StatusBar));
+    let rail = Target::Hint(KeyEvent::new(KeyCode::Char('b'), KeyModifiers::CONTROL));
+    let at = center(&app, &rail);
+    mouse(&mut app, LEFT, at);
+    assert!(app.gallery.sidebar.collapsed);
+}
+
+#[test]
+fn a_hovered_hint_gets_the_hover_style_and_keys_are_bold() {
+    let mut app = app();
+    draw(&mut app, 120, 24);
+    let q = rect(&app, &hint_target(KeyCode::Char('q')));
+    let term = draw(&mut app, 120, 24);
+    let plain = style_at(&term, Rect::new(q.x + 2, q.y, 1, 1));
+    assert!(
+        style_at(&term, q)
+            .add_modifier
+            .contains(ratatui::style::Modifier::BOLD)
+    );
+    mouse(&mut app, MouseEventKind::Moved, (q.x + 2, q.y));
+    let term = draw(&mut app, 120, 24);
+    let hovered = style_at(&term, Rect::new(q.x + 2, q.y, 1, 1));
+    assert_ne!(plain, hovered);
+    assert!(
+        hovered
+            .add_modifier
+            .contains(ratatui::style::Modifier::UNDERLINED)
+    );
+}
+
+#[test]
+fn a_result_message_lasts_until_the_next_key_and_never_pushes_out_quit() {
+    let mut app = app();
+    app.status = "a long result message that would fill the whole bar by itself".into();
+    let term = draw(&mut app, 80, 24);
+    let text = bar_text(&term, &app);
+    assert!(
+        text.contains("a long result") && text.contains('…') && text.contains("q quit"),
+        "{text}"
+    );
+    key(&mut app, KeyCode::Tab);
+    let term = draw(&mut app, 80, 24);
+    assert!(!bar_text(&term, &app).contains("a long result"));
+}
+
+#[test]
+fn a_divider_drag_shows_its_state_and_the_esc_hint() {
+    let mut app = app();
+    let Some(Target::Divider(d)) = app
+        .hits
+        .hit(app.hits.rect_of(&Target::Pane(1)).unwrap().right(), 5)
+    else {
+        panic!("no divider")
+    };
+    mouse(&mut app, LEFT, (d.rect.x, 5));
+    mouse(&mut app, DRAG, (40, 5));
+    let term = draw(&mut app, 80, 24);
+    let text = bar_text(&term, &app);
+    assert!(
+        text.contains("resizing 5") && text.contains("esc restore"),
+        "{text}"
+    );
+}

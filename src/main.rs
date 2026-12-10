@@ -4,6 +4,7 @@ mod desk_input;
 mod dialog;
 mod gallery;
 mod geom;
+mod hints;
 mod hitmap;
 mod menu;
 mod mobile;

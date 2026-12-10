@@ -4,6 +4,7 @@
 
 ### 2026-12-10
 
+- feat: key-hint bar (`src/hints.rs`): the status bar's hints are derived from state (mode, overlay, drag, focused window, gallery page) instead of fixed strings; a narrow bar drops whole hints by priority (`q quit` / `esc` last); clicking a hint sends its key, ctrl included, even over a modal; a result message shows on the left until the next key or click; README skill-reference table fixed (stray blank line split it)
 - fix: keys on a zero-item bottom sheet no longer panic; Up/Down/j/k and Enter do nothing there (L1)
 
 ### 2026-12-09

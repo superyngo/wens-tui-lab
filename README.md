@@ -24,6 +24,11 @@ Right-click opens a context menu for whatever is under the pointer: a pane, a di
 desktop, a taskbar button or the status bar. `m` opens the
 same menu for the focused pane from the keyboard. `NO_COLOR=1` switches to the monochrome theme.
 
+The right part of the status bar is a key-hint bar (`key-hint-bar.md`): it lists only the keys that
+work right now (open a menu and it changes), drops whole hints, lowest priority first, when the bar is
+narrow, and a click on a hint sends its key. A result message ("closed editor #1") sits on its left
+until the next key or click.
+
 ## Layout
 
 | Module | Role (skill contract) |
@@ -37,6 +42,7 @@ same menu for the focused pane from the keyboard. `NO_COLOR=1` switches to the m
 | `mobile` | Mobile shell, bottom sheet, swipe actions, touch input (`mobile-shell.md`, `bottom-sheet.md`, `swipe-actions.md`, C12) |
 | `sidebar` | Sidebar layout, rail, section split (`sidebar-nav.md`) |
 | `tree` | Flatten model, rollup, keyboard moves (`toggle-tree.md`) |
+| `hints` | Key-hint bar: hints from state, priority layout (`key-hint-bar.md`) |
 | `gallery` | Gallery pages, sidebar + tree input and render, prefs text, dropdown trigger, info dialog |
 | `app` | State + input; drag sessions (C11) |
 | `ui` | Pure render returning the hit map |
@@ -63,8 +69,8 @@ skill ([SKILL.md](https://github.com/superyngo/wensdev/blob/main/skills/tui-comp
 | tile | [split-panes](https://github.com/superyngo/wensdev/blob/main/skills/tui-components/references/components/split-panes.md), [menu-dropdown](https://github.com/superyngo/wensdev/blob/main/skills/tui-components/references/components/menu-dropdown.md), [modal-dialog](https://github.com/superyngo/wensdev/blob/main/skills/tui-components/references/components/modal-dialog.md) |
 | desk | [floating-windows](https://github.com/superyngo/wensdev/blob/main/skills/tui-components/references/components/floating-windows.md), [menu-dropdown](https://github.com/superyngo/wensdev/blob/main/skills/tui-components/references/components/menu-dropdown.md) |
 | mobile | [mobile-shell](https://github.com/superyngo/wensdev/blob/main/skills/tui-components/references/components/mobile-shell.md), [bottom-sheet](https://github.com/superyngo/wensdev/blob/main/skills/tui-components/references/components/bottom-sheet.md), [swipe-actions](https://github.com/superyngo/wensdev/blob/main/skills/tui-components/references/components/swipe-actions.md) |
-
 | gallery | [sidebar-nav](https://github.com/superyngo/wensdev/blob/main/skills/tui-components/references/components/sidebar-nav.md), [toggle-tree](https://github.com/superyngo/wensdev/blob/main/skills/tui-components/references/components/toggle-tree.md), [menu-dropdown](https://github.com/superyngo/wensdev/blob/main/skills/tui-components/references/components/menu-dropdown.md) (dropdown), [modal-dialog](https://github.com/superyngo/wensdev/blob/main/skills/tui-components/references/components/modal-dialog.md) (info dialog) |
+| tile, desk, gallery | [key-hint-bar](https://github.com/superyngo/wensdev/blob/main/skills/tui-components/references/components/key-hint-bar.md) (status bar) |
 
 All modes follow [contracts.md](https://github.com/superyngo/wensdev/blob/main/skills/tui-components/references/contracts.md): frame hit map, overlay stack, CJK width,
 drag sessions (C11), and touch input (C12).

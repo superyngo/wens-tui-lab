@@ -45,6 +45,8 @@ pub enum Target {
     TaskButton(WinId),
     Mobile(MTarget),
     Gallery(GTarget),
+    /// A key-hint; a click sends its key (key-hint-bar.md).
+    Hint(KeyEvent),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -167,6 +169,8 @@ impl App {
             self.mobile_key(key);
             return;
         }
+        // A result message lasts until the next key or click (key-hint-bar.md).
+        self.status.clear();
         if let Some(drag) = self.drag.take() {
             // Esc cancels the drag and restores; any other key ends it where it is.
             if key.code == KeyCode::Esc {
@@ -361,6 +365,16 @@ impl App {
             return;
         }
         let hit = self.hits.hit(x, y);
+        if let (MouseEventKind::Down(MouseButton::Left), Some(Target::Hint(press))) = (m.kind, &hit)
+        {
+            // Even over a modal: the bar lists only keys valid now, so a click is that key.
+            let press = *press;
+            self.on_key(press);
+            return;
+        }
+        if matches!(m.kind, MouseEventKind::Down(_)) {
+            self.status.clear();
+        }
         if m.kind == MouseEventKind::Moved {
             if let (Some(Overlay::Menu(menu)), Some(Target::Menu(MenuHit::Row(i)))) =
                 (&mut self.overlay, &hit)
@@ -519,7 +533,7 @@ impl App {
                     ],
                 )
             }
-            Target::StatusBar | Target::LayoutButton | Target::ModeTab(_) => (
+            Target::StatusBar | Target::LayoutButton | Target::ModeTab(_) | Target::Hint(_) => (
                 "wens-tui-lab".into(),
                 vec![
                     MenuItem::new("Tiling workspace", "F1", Action::Mode(Mode::Tile))

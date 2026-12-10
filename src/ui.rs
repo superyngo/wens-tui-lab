@@ -304,37 +304,42 @@ fn render_bar(buf: &mut Buffer, bar: Rect, app: &App, hits: &mut HitMap<Target>)
             );
         }
     }
-    let hint = if let Some(drag) = &app.win_drag {
-        match (drag.kind, drag.zone) {
-            (_, Some(_)) => "release to snap · esc restores".to_string(),
-            (crate::desk_input::WinDragKind::Move { .. }, None) => {
-                "moving · edges snap to grid · esc restores".into()
-            }
-            _ => "resizing · edges snap to grid · esc restores".into(),
-        }
-    } else if let Some(drag) = &app.drag {
-        let ratio = app.root.ratio(&drag.divider.path).unwrap_or(0.5);
-        format!(
-            "resizing {:.0}% · release to keep · esc restores",
-            ratio * 100.0
-        )
-    } else if app.overlay.is_some() {
-        "↑↓ move · ↵ choose · esc close".to_string()
-    } else if !app.status.is_empty() {
-        app.status.clone()
-    } else if app.mode == Mode::Desk {
-        "tab cycle · n new · arrows move · ⇧arrows size · + max · - min · m menu".to_string()
-    } else if app.mode == Mode::Gallery {
-        "tab sidebar · ↑↓ move · ↵ open · ctrl-b rail · q quit".to_string()
-    } else {
-        "tab focus · | - split · x close · [ ] resize · m menu · q quit".to_string()
-    };
     let rest = Rect::new(x, bar.y, bar.right().saturating_sub(x), 1);
-    Span::styled(
-        truncate_to_width(&hint, rest.width),
-        theme.panel().patch(theme.muted()),
-    )
-    .render(rest, buf);
+    let bar_state = crate::hints::bar(app);
+    let placed = crate::hints::layout(bar_state.message.as_deref(), &bar_state.hints, rest.width);
+    if let Some(message) = &bar_state.message
+        && placed.message > 0
+    {
+        Span::styled(truncate_to_width(message, placed.message), theme.panel())
+            .render(Rect::new(rest.x, rest.y, placed.message, 1), buf);
+    }
+    for (i, dx) in placed.hints {
+        let hint = &bar_state.hints[i];
+        let rect = Rect::new(rest.x + dx, rest.y, hint.width(), 1);
+        let target = hint.press.map(Target::Hint);
+        let hovered = target.is_some() && app.hover == target;
+        let (key_style, label_style) = if hovered {
+            (theme.hover(), theme.hover())
+        } else {
+            (Style::new(), theme.muted())
+        };
+        Line::from(vec![
+            Span::styled(
+                hint.key,
+                theme
+                    .panel()
+                    .patch(theme.accent())
+                    .add_modifier(Modifier::BOLD)
+                    .patch(key_style),
+            ),
+            Span::raw(" "),
+            Span::styled(hint.label, theme.panel().patch(label_style)),
+        ])
+        .render(rect, buf);
+        if let Some(target) = target {
+            hits.push(rect, target);
+        }
+    }
 }
 
 fn render_layout_dialog(
