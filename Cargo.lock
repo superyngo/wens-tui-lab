@@ -1607,11 +1607,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "wens-tui-kit"
+version = "0.1.0"
+dependencies = [
+ "ratatui",
+ "unicode-width",
+]
+
+[[package]]
 name = "wens-tui-lab"
 version = "0.1.0"
 dependencies = [
  "ratatui",
  "unicode-width",
+ "wens-tui-kit",
 ]
 
 [[package]]

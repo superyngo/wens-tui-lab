@@ -1,0 +1,11 @@
+[package]
+name = "wens-tui-kit"
+version = "0.1.0"
+edition = "2024"
+description = "Shared pieces of wens-tui-lab: theme roles, frame hit map, popup geometry"
+license = "MIT"
+publish = false
+
+[dependencies]
+ratatui = "0.30"
+unicode-width = "0.2"

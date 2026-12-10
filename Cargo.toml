@@ -1,3 +1,6 @@
+[workspace]
+members = ["crates/wens-tui-kit"]
+
 [package]
 name = "wens-tui-lab"
 version = "0.1.0"
@@ -9,3 +12,4 @@ publish = false
 [dependencies]
 ratatui = "0.30"
 unicode-width = "0.2"
+wens-tui-kit = { path = "crates/wens-tui-kit" }

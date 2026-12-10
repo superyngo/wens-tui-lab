@@ -32,11 +32,15 @@ or gallery: fuzzy-filter every action valid in the current mode and run it with 
 
 ## Layout
 
+A cargo workspace: the binary is the root package; `crates/wens-tui-kit` (unpublished,
+`publish = false`) holds the shared pieces, and the lab's `hitmap`, `geom` and `theme` modules
+re-export it.
+
 | Module | Role (skill contract) |
 |---|---|
-| `hitmap` | Frame hit map (C2) |
-| `geom` | Clamp, centered rect, display-width truncation (C6, C7) |
-| `theme` | Role palette + `NO_COLOR` (C8) |
+| `hitmap` | Frame hit map (C2), in `wens-tui-kit` |
+| `geom` | Clamp, centered rect, display-width truncation (C6, C7), in `wens-tui-kit` |
+| `theme` | Role palette + `NO_COLOR` (C8), in `wens-tui-kit` |
 | `menu`, `dialog` | `menu-dropdown.md`, `modal-dialog.md` |
 | `tile` | Split tree + divider geometry (`split-panes.md`) |
 | `desk`, `desk_input` | Window z-order, move/resize/snap geometry, drag sessions (`floating-windows.md`) |
@@ -58,7 +62,8 @@ or gallery: fuzzy-filter every action valid in the current mode and run it with 
 
 ## Tests
 
-`cargo test` covers geometry and whole-frame input. The frame tests render with `TestBackend` and
+`cargo test --workspace` covers geometry and whole-frame input (plain `cargo test` skips the kit's
+own tests). The frame tests render with `TestBackend` and
 click at the centers of rects taken from the hit map. To exercise the real binary in a pty,
 `scripts/pty_drive.py` sends keys and SGR mouse sequences and prints the screen as
 the `pyte` terminal emulator sees it. Run it with `uv run --with pyte python3 scripts/pty_drive.py scripts/pty/s1.json`
