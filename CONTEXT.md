@@ -4,7 +4,7 @@
 (`~/repos/wensdev/skills/tui-components`) on real code. When a pattern here and the skill disagree,
 fix the skill.
 
-Guide: repo-guides 3.1.0
+Guide: repo-guides 4.0.0
 Profile: dev
 
 - Terms follow the skill: State / Geometry / Render / Input, frame hit map, overlay, drag session
