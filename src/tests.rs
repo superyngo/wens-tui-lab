@@ -1317,3 +1317,21 @@ fn deleting_the_revealed_item_drops_the_reveal() {
         .count();
     assert_eq!(strip_cells, 0, "no strip on the next row");
 }
+
+#[test]
+fn empty_sheet_keys_are_no_ops() {
+    let mut app = phone(40, 20);
+    app.open_sheet("empty".into(), vec![]);
+    for code in [
+        KeyCode::Char('j'),
+        KeyCode::Char('k'),
+        KeyCode::Down,
+        KeyCode::Up,
+        KeyCode::Enter,
+    ] {
+        key(&mut app, code);
+        assert!(app.mobile.sheet.is_some(), "{code:?}");
+    }
+    key(&mut app, KeyCode::Esc);
+    assert!(app.mobile.sheet.is_none());
+}

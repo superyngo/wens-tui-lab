@@ -9,7 +9,6 @@ last checked against the tree — not when it was opened.
 
 | ID | Opened | Verified | Pri | Finding | Evidence | Effort | Acceptance |
 |---|---|---|---|---|---|---|---|
-| L1 | 2026-12-09 | 2026-12-09 | P3 | Possible panic: with a zero-item bottom sheet open, Up/Down/j/k compute `% n` with n = 0 and Enter indexes `items[0]` (read, not yet reproduced) | `src/mobile.rs` `mobile_key` (sheet branch); reachable via `open_sheet(title, vec![])` | S | Bug protocol: reproduce, report, approval before the fix; then a test that drives keys on an empty sheet |
 
 ## Pending verification
 
@@ -41,3 +40,4 @@ that would promote it to Open, and the date it was last re-read.
 
 | ID | Finding | Closed by |
 |---|---|---|
+| L1 | Zero-item bottom sheet panicked on Up/Down/j/k (`% 0`, usize underflow) and Enter (`items[0]`); reproduced by a test (panic at `src/mobile.rs:683`), not reachable from the app's own sheets | fix commit of 2026-12-10: guards in `mobile_key` sheet branch; test `empty_sheet_keys_are_no_ops` |

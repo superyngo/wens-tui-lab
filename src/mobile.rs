@@ -679,16 +679,18 @@ impl App {
             let n = sheet.items.len();
             match key.code {
                 KeyCode::Esc => self.mobile.sheet = None,
-                KeyCode::Down | KeyCode::Char('j') => {
+                KeyCode::Down | KeyCode::Char('j') if n > 0 => {
                     sheet.highlighted = (sheet.highlighted + 1) % n
                 }
-                KeyCode::Up | KeyCode::Char('k') => {
+                KeyCode::Up | KeyCode::Char('k') if n > 0 => {
                     sheet.highlighted = (sheet.highlighted + n - 1) % n
                 }
                 KeyCode::Char(' ') => sheet.expanded = !sheet.expanded,
                 KeyCode::Enter => {
-                    let action = sheet.items[sheet.highlighted].action;
-                    self.mobile_perform(action);
+                    if let Some(item) = sheet.items.get(sheet.highlighted) {
+                        let action = item.action;
+                        self.mobile_perform(action);
+                    }
                 }
                 _ => {}
             }

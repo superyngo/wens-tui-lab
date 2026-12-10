@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### 2026-12-10
+
+- fix: keys on a zero-item bottom sheet no longer panic; Up/Down/j/k and Enter do nothing there (L1)
+
 ### 2026-12-09
 
 - test: every Acceptance item of the seven earlier tui-components specs now has a test (bottom sheet scrim/scroll/danger/empty, taskbar menu, exact undo, pull indicator, dialog Esc/outside/20×6/button centers, context-menu keys, every preset at several sizes, reveal ticks, short drag, strip-closing tap, delete drops the reveal); 82 tests
