@@ -193,6 +193,19 @@ fn gallery_hints(app: &App) -> Vec<Hint> {
                 }
                 hints.push(h("1-7", "jump", None, 2));
             }
+            gallery::CHOICE_PAGE => {
+                use crate::choice::Row;
+                let row = gal.choices.row();
+                let word = match row {
+                    Row::Theme => "next",
+                    _ => "toggle",
+                };
+                hints.push(h("space", word, ch(' '), 1));
+                if row == Row::Theme {
+                    hints.push(h("←→", "pick", None, 2));
+                }
+                hints.push(h("↑↓", "move", None, 2));
+            }
             gallery::TOAST_PAGE => hints.extend([
                 h("i", "info", ch('i'), 1),
                 h("w", "warning", ch('w'), 1),

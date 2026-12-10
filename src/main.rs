@@ -1,4 +1,5 @@
 mod app;
+mod choice;
 mod desk;
 mod desk_input;
 mod dialog;

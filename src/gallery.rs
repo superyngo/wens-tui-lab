@@ -14,6 +14,7 @@ use ratatui::{
 
 use crate::{
     app::{Action, App, Overlay, Target},
+    choice::{self, Choices, Row},
     geom::{fit_width, text_width, truncate_to_width},
     hitmap::HitMap,
     menu::{Menu, MenuAnchor, MenuItem},
@@ -31,7 +32,7 @@ pub struct Page {
     pub try_it: &'static str,
 }
 
-pub const PAGES: [Page; 12] = [
+pub const PAGES: [Page; 13] = [
     Page {
         name: "split panes",
         spec: "split-panes.md",
@@ -104,6 +105,12 @@ pub const PAGES: [Page; 12] = [
         lab: "src/tabs.rs; demo tabs: this page",
         try_it: "← → or 1–7 switch tabs; narrow the window and the row scrolls between ‹ ›",
     },
+    Page {
+        name: "checkbox / radio / toggle",
+        spec: "choice-controls.md",
+        lab: "src/choice.rs; demo form: this page",
+        try_it: "↑↓ move, space or ↵ changes the row, ← → pick a radio option; or click",
+    },
 ];
 
 pub const MENU_PAGE: usize = 2;
@@ -112,6 +119,7 @@ pub const SIDEBAR_PAGE: usize = 4;
 pub const TOAST_PAGE: usize = 9;
 pub const PROGRESS_PAGE: usize = 10;
 pub const TABS_PAGE: usize = 11;
+pub const CHOICE_PAGE: usize = 12;
 
 pub const SIZES: [&str; 5] = ["small", "medium", "large", "ＸＬ 特大", "huge (n/a)"];
 
@@ -145,6 +153,10 @@ pub enum GTarget {
     TabMore(bool),
     /// The whole tab row; its width drives `TabsState::follow`.
     TabBar,
+    /// A form row, by index into `choice::ROWS`.
+    ChoiceRow(usize),
+    /// One option of the radio row.
+    ChoiceOption(usize),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -222,6 +234,7 @@ pub struct Gallery {
     /// The progress page's demo job.
     pub job: Job,
     pub tabs: TabsState,
+    pub choices: Choices,
 }
 
 fn node(id: &str, status: Status, children: Vec<TreeNode<String>>) -> TreeNode<String> {
@@ -282,6 +295,7 @@ impl Default for Gallery {
             choice: None,
             job: Job::default(),
             tabs: TabsState::default(),
+            choices: Choices::default(),
         }
     }
 }
@@ -378,6 +392,23 @@ impl App {
                         .tabs
                         .jump(c as usize - '0' as usize, tabs::TITLES.len());
                     self.tab_follow();
+                }
+                KeyCode::Up | KeyCode::Char('k') if self.gallery.active == CHOICE_PAGE => {
+                    self.gallery.choices.step(-1)
+                }
+                KeyCode::Down | KeyCode::Char('j') if self.gallery.active == CHOICE_PAGE => {
+                    self.gallery.choices.step(1)
+                }
+                KeyCode::Char(' ') | KeyCode::Enter if self.gallery.active == CHOICE_PAGE => {
+                    let c = &mut self.gallery.choices;
+                    c.cycle(c.row());
+                }
+                KeyCode::Left | KeyCode::Right
+                    if self.gallery.active == CHOICE_PAGE
+                        && self.gallery.choices.row() == Row::Theme =>
+                {
+                    let delta = if key.code == KeyCode::Left { -1 } else { 1 };
+                    self.gallery.choices.pick(delta);
                 }
                 KeyCode::Char('r') => self.gallery_reload(),
                 _ => {}
@@ -508,6 +539,19 @@ impl App {
                 GTarget::TabMore(right) => {
                     self.gallery.navigating = false;
                     self.tab_step(if *right { 1 } else { -1 });
+                }
+                GTarget::ChoiceRow(i) => {
+                    gal.navigating = false;
+                    gal.choices.cursor = *i;
+                    gal.choices.cycle(choice::ROWS[*i]);
+                }
+                GTarget::ChoiceOption(k) => {
+                    gal.navigating = false;
+                    gal.choices.cursor = choice::ROWS
+                        .iter()
+                        .position(|r| *r == Row::Theme)
+                        .unwrap_or(0);
+                    gal.choices.theme = *k;
                 }
                 GTarget::Section(_) | GTarget::TabBar => {}
             },
@@ -844,6 +888,15 @@ fn render_page(buf: &mut Buffer, area: Rect, app: &App, hits: &mut HitMap<Target
             hits,
         );
     }
+    let rows = choice::ROWS.len() as u16;
+    if gal.active == CHOICE_PAGE && inner.height > rows {
+        render_choices(
+            buf,
+            Rect::new(inner.x, inner.bottom() - rows - 1, inner.width, rows),
+            app,
+            hits,
+        );
+    }
     let mut x = inner.x;
     for (label, target) in controls(gal) {
         let w = text_width(label).min(inner.right().saturating_sub(x));
@@ -902,6 +955,57 @@ fn render_tabs(buf: &mut Buffer, area: Rect, app: &App, hits: &mut HitMap<Target
         let title = tabs::TITLES[state.active];
         let text = format!(" pane {}/{}: {title}", state.active + 1, tabs::TITLES.len());
         Paragraph::new(truncate_to_width(&text, pane.width)).render(pane, buf);
+    }
+}
+
+/// One row per `choice::ROWS` entry: glyph then label; the radio row lists its options.
+fn render_choices(buf: &mut Buffer, area: Rect, app: &App, hits: &mut HitMap<Target>) {
+    let theme = &app.theme;
+    let gal = &app.gallery;
+    let c = &gal.choices;
+    for (i, row) in choice::ROWS.iter().enumerate() {
+        let rect = Rect::new(area.x, area.y + i as u16, area.width, 1);
+        let enabled = choice::enabled(*row);
+        let hover = app.hover == Some(g(GTarget::ChoiceRow(i)));
+        let mut style = row_style(
+            app,
+            !gal.navigating && c.cursor == i,
+            false,
+            hover && enabled,
+        );
+        if !enabled {
+            style = style.patch(theme.muted());
+        }
+        buf.set_style(rect, style);
+        let text = match row {
+            Row::All => format!(" {} all options", choice::tri_glyph(c.all())),
+            Row::Item(k) => format!("   {} {}", choice::check(c.items[*k]), choice::ITEMS[*k]),
+            Row::Theme => " theme".to_string(),
+            Row::Sync => format!(" {} sync", choice::switch(c.sync)),
+            Row::Telemetry => " [ ] telemetry (set by policy)".to_string(),
+        };
+        Span::styled(truncate_to_width(&text, rect.width), style).render(rect, buf);
+        if enabled {
+            hits.push(rect, g(GTarget::ChoiceRow(i)));
+        }
+        if *row == Row::Theme {
+            let mut x = rect.x + 8;
+            for (k, name) in choice::THEMES.iter().enumerate() {
+                let label = format!("{} {name}", choice::radio(c.theme == k));
+                let w = text_width(&label);
+                // An option is shown whole or not at all; `…` says more exist (keys reach them).
+                if x + w > rect.right() {
+                    if x < rect.right() {
+                        Span::styled("…", style).render(Rect::new(x, rect.y, 1, 1), buf);
+                    }
+                    break;
+                }
+                let at = Rect::new(x, rect.y, w, 1);
+                Span::styled(label, style).render(at, buf);
+                hits.push(at, g(GTarget::ChoiceOption(k)));
+                x += w + 2;
+            }
+        }
     }
 }
 

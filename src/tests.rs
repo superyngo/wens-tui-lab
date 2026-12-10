@@ -1993,3 +1993,175 @@ fn tab_keys_belong_to_the_tabs_page_only() {
     key(&mut app, KeyCode::Char('3'));
     assert_eq!(app.gallery.tabs, crate::tabs::TabsState::default());
 }
+
+// ------------------------------------------------------- checkbox / radio / toggle
+
+use crate::choice::{Row as CRow, Tri};
+
+fn choice_page(w: u16) -> App {
+    let mut app = gallery(w, 40);
+    let at = center(&app, &gt(GTarget::Page(crate::gallery::CHOICE_PAGE)));
+    mouse(&mut app, LEFT, at);
+    app
+}
+
+fn choice_row(app: &mut App, i: usize) -> String {
+    let (w, h) = app.size;
+    let r = rect(app, &gt(GTarget::ChoiceRow(i)));
+    let term = draw(app, w, h);
+    row_text(&term, r)
+}
+
+fn row_index(row: CRow) -> usize {
+    crate::choice::ROWS.iter().position(|r| *r == row).unwrap()
+}
+
+#[test]
+fn space_and_enter_cycle_every_control() {
+    let mut app = choice_page(100);
+    key(&mut app, KeyCode::Down); // wrap lines, on
+    key(&mut app, KeyCode::Char(' '));
+    assert!(!app.gallery.choices.items[0]);
+    key(&mut app, KeyCode::Enter);
+    assert!(app.gallery.choices.items[0], "Enter = Space");
+    while app.gallery.choices.row() != CRow::Theme {
+        key(&mut app, KeyCode::Down);
+    }
+    for want in [1, 2, 0] {
+        key(&mut app, KeyCode::Char(' '));
+        assert_eq!(app.gallery.choices.theme, want, "radio cycles and wraps");
+    }
+    key(&mut app, KeyCode::Down);
+    assert!(app.gallery.choices.sync);
+    key(&mut app, KeyCode::Char(' '));
+    assert!(!app.gallery.choices.sync);
+    assert!(choice_row(&mut app, row_index(CRow::Sync)).contains("[off] sync"));
+}
+
+#[test]
+fn all_checkbox_is_tri_state() {
+    let mut app = choice_page(100);
+    assert_eq!(app.gallery.choices.all(), Tri::Mixed);
+    assert!(choice_row(&mut app, 0).contains("[-] all options"));
+    key(&mut app, KeyCode::Char(' '));
+    assert_eq!(app.gallery.choices.items, [true; 3], "[-] -> all checked");
+    key(&mut app, KeyCode::Char(' '));
+    assert_eq!(app.gallery.choices.items, [false; 3], "[x] -> all cleared");
+    assert!(choice_row(&mut app, 0).contains("[ ] all options"));
+    let at = center(&app, &gt(GTarget::ChoiceRow(row_index(CRow::Item(1)))));
+    mouse(&mut app, LEFT, at);
+    assert_eq!(
+        app.gallery.choices.all(),
+        Tri::Mixed,
+        "a child moves the parent"
+    );
+    assert!(choice_row(&mut app, row_index(CRow::Item(1))).contains("[x] show hidden 隱藏檔"));
+}
+
+#[test]
+fn disabled_row_is_muted_skipped_and_not_clickable() {
+    let mut app = choice_page(100);
+    for _ in 0..10 {
+        key(&mut app, KeyCode::Down);
+    }
+    assert_eq!(
+        app.gallery.choices.row(),
+        CRow::Sync,
+        "cursor stops before the disabled row"
+    );
+    let i = row_index(CRow::Telemetry);
+    assert!(app.hits.rect_of(&gt(GTarget::ChoiceRow(i))).is_none());
+    for _ in 0..10 {
+        key(&mut app, KeyCode::Up);
+    }
+    assert_eq!(app.gallery.choices.cursor, 0, "clamped at the top");
+}
+
+#[test]
+fn radio_row_picks_with_arrows_and_clicks() {
+    let mut app = choice_page(100);
+    key(&mut app, KeyCode::Right);
+    assert_eq!(
+        app.gallery.choices.theme, 0,
+        "← → only act on the radio row"
+    );
+    let at = center(&app, &gt(GTarget::ChoiceOption(2)));
+    mouse(&mut app, LEFT, at);
+    assert_eq!(app.gallery.choices.theme, 2);
+    assert_eq!(
+        app.gallery.choices.row(),
+        CRow::Theme,
+        "click moves the cursor there"
+    );
+    key(&mut app, KeyCode::Right);
+    assert_eq!(app.gallery.choices.theme, 2, "clamped");
+    key(&mut app, KeyCode::Left);
+    key(&mut app, KeyCode::Left);
+    key(&mut app, KeyCode::Left);
+    assert_eq!(app.gallery.choices.theme, 0);
+    let row = choice_row(&mut app, row_index(CRow::Theme));
+    assert!(
+        row.contains("theme  (•) dark  ( ) light  ( ) auto"),
+        "{row}"
+    );
+}
+
+#[test]
+fn choice_cursor_shows_only_while_the_page_has_focus() {
+    let mut app = choice_page(100);
+    let term = draw(&mut app, 100, 40);
+    let r = rect(&app, &gt(GTarget::ChoiceRow(0)));
+    assert_eq!(style_at(&term, r).bg, app.theme.focus().bg);
+    key(&mut app, KeyCode::Tab);
+    let term = draw(&mut app, 100, 40);
+    assert_ne!(style_at(&term, r).bg, app.theme.focus().bg);
+    key(&mut app, KeyCode::Char(' '));
+    assert_eq!(
+        app.gallery.choices.all(),
+        Tri::Mixed,
+        "space belongs to the sidebar now"
+    );
+}
+
+#[test]
+fn choice_hints_name_what_space_does() {
+    // Wide enough for the desk taskbar the gallery bar still shows (lab BACKLOG L2).
+    let mut app = choice_page(160);
+    let term = draw(&mut app, 160, 40);
+    let text = bar_text(&term, &app);
+    assert!(
+        text.contains("space toggle") && !text.contains("←→ pick"),
+        "{text}"
+    );
+    let at = center(&app, &hint_target(KeyCode::Char(' ')));
+    mouse(&mut app, LEFT, at);
+    assert_eq!(app.gallery.choices.items, [true; 3], "hint press = Space");
+    let at = center(&app, &gt(GTarget::ChoiceOption(1)));
+    mouse(&mut app, LEFT, at);
+    let term = draw(&mut app, 160, 40);
+    let text = bar_text(&term, &app);
+    assert!(
+        text.contains("space next") && text.contains("←→ pick"),
+        "{text}"
+    );
+}
+
+#[test]
+fn narrow_radio_row_clips_options_without_overlap() {
+    let mut app = choice_page(80);
+    app.gallery.sidebar.width = 45;
+    draw(&mut app, 80, 40);
+    let row = rect(&app, &gt(GTarget::ChoiceRow(row_index(CRow::Theme))));
+    for k in 0..crate::choice::THEMES.len() {
+        if let Some(r) = app.hits.rect_of(&gt(GTarget::ChoiceOption(k))) {
+            assert!(r.right() <= row.right(), "option {k} inside the row");
+        }
+    }
+    assert!(app.hits.rect_of(&gt(GTarget::ChoiceOption(0))).is_some());
+    assert!(
+        app.hits.rect_of(&gt(GTarget::ChoiceOption(2))).is_none(),
+        "the last option does not fit"
+    );
+    let text = choice_row(&mut app, row_index(CRow::Theme));
+    assert!(text.trim_end().ends_with('…'), "{text}");
+}
