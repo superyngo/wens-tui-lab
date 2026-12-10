@@ -12,6 +12,7 @@ mod menu;
 mod mobile;
 mod progress;
 mod sidebar;
+mod table;
 mod tabs;
 mod theme;
 mod tile;

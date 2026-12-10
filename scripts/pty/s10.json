@@ -1,0 +1,9 @@
+{"args": ["target/debug/wens-tui-lab", "gallery"], "cols": 160, "rows": 40, "steps": [
+ ["key", "jjjjjjjjjjjjjjj\r"], ["shot", "table page: default order, cursor on row 1 (alpha)"],
+ ["key", "jj"], ["shot", "↓↓: cursor to row 3 (charlie)"],
+ ["mouse", 0, 49, 7, false], ["mouse", 0, 49, 7, true], ["shot", "click the Owner header: sorted ascending by owner, cursor back to row 1"],
+ ["mouse", 0, 49, 7, false], ["mouse", 0, 49, 7, true], ["shot", "a second click reverses: descending"],
+ ["key", "s"], ["shot", "s: next column (Status), ascending"],
+ ["key", "S"], ["shot", "S: same column, reversed"],
+ ["resize", 100, 16], ["key", "jjjjj"], ["shot", "a short view: the cursor's row (foxtrot, last) scrolled into view"]
+]}

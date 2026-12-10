@@ -215,6 +215,11 @@ fn gallery_hints(app: &App) -> Vec<Hint> {
                 }
             }
             gallery::TOOLTIP_PAGE => hints.push(h("↑↓", "move", None, 1)),
+            gallery::TABLE_PAGE => hints.extend([
+                h("↑↓", "move", None, 1),
+                h("s", "sort", ch('s'), 2),
+                h("S", "reverse", ch('S'), 2),
+            ]),
             gallery::TOAST_PAGE => hints.extend([
                 h("i", "info", ch('i'), 1),
                 h("w", "warning", ch('w'), 1),

@@ -2429,3 +2429,143 @@ fn a_row_too_long_for_its_width_is_truncated_but_its_tip_is_the_full_text() {
     let term = draw(&mut app, 80, 40);
     assert!(row_text(&term, popup).contains(full));
 }
+
+// --------------------------------------------------------------------- table
+
+use crate::gallery::TABLE_PAGE;
+
+fn table_page(w: u16, h: u16) -> App {
+    let mut app = gallery(w, h);
+    for _ in 0..TABLE_PAGE {
+        key(&mut app, KeyCode::Down);
+    }
+    key(&mut app, KeyCode::Enter);
+    app
+}
+
+#[test]
+fn cursor_moves_with_arrows_pgup_pgdn_home_end_clamped() {
+    let mut app = table_page(100, 40);
+    let last = crate::table::ROWS.len() - 1;
+    key(&mut app, KeyCode::Up);
+    assert_eq!(app.gallery.table.cursor, 0, "clamped at the top");
+    for _ in 0..last + 2 {
+        key(&mut app, KeyCode::Down);
+    }
+    assert_eq!(app.gallery.table.cursor, last, "clamped at the bottom");
+    key(&mut app, KeyCode::PageUp);
+    assert_eq!(app.gallery.table.cursor, 0);
+    key(&mut app, KeyCode::End);
+    assert_eq!(app.gallery.table.cursor, last);
+    key(&mut app, KeyCode::Home);
+    assert_eq!(app.gallery.table.cursor, 0);
+    key(&mut app, KeyCode::PageDown);
+    assert_eq!(
+        app.gallery.table.cursor, last,
+        "a short table pages to the end in one press"
+    );
+}
+
+#[test]
+fn clicking_a_row_moves_the_cursor_there() {
+    let mut app = table_page(100, 40);
+    let at = center(&app, &gt(GTarget::TableRow(2)));
+    mouse(&mut app, LEFT, at);
+    assert_eq!(app.gallery.table.cursor, 2);
+}
+
+#[test]
+fn the_cursor_is_sticky_when_the_view_is_shorter_than_every_row() {
+    // height 16: the body shows 5 of 6 rows (row 5 is out of view until the cursor reaches it).
+    let mut app = table_page(100, 16);
+    assert!(app.hits.rect_of(&gt(GTarget::TableRow(5))).is_none());
+    let last = crate::table::ROWS.len() - 1;
+    for _ in 0..last {
+        key(&mut app, KeyCode::Down);
+    }
+    assert_eq!(app.gallery.table.cursor, last);
+    assert!(
+        app.hits.rect_of(&gt(GTarget::TableRow(last))).is_some(),
+        "the cursor's row scrolled into view"
+    );
+    assert!(app.hits.rect_of(&gt(GTarget::TableRow(0))).is_none());
+}
+
+#[test]
+fn a_header_click_sorts_ascending_then_a_second_click_reverses_and_resets_the_cursor() {
+    let mut app = table_page(100, 40);
+    key(&mut app, KeyCode::Down);
+    key(&mut app, KeyCode::Down);
+    assert_eq!(app.gallery.table.cursor, 2);
+    let at = center(&app, &gt(GTarget::TableHeader(1))); // Owner
+    mouse(&mut app, LEFT, at);
+    assert_eq!(app.gallery.table.sort_col, 1);
+    assert_eq!(app.gallery.table.dir, crate::table::Dir::Asc);
+    assert_eq!(app.gallery.table.cursor, 0, "sorting resets the cursor");
+    let ascending: Vec<&str> = app
+        .gallery
+        .table
+        .order
+        .iter()
+        .map(|&i| crate::table::ROWS[i][1])
+        .collect();
+    let mut sorted = ascending.clone();
+    sorted.sort_unstable();
+    assert_eq!(ascending, sorted);
+    mouse(&mut app, LEFT, at);
+    assert_eq!(app.gallery.table.dir, crate::table::Dir::Desc);
+    let descending: Vec<&str> = app
+        .gallery
+        .table
+        .order
+        .iter()
+        .map(|&i| crate::table::ROWS[i][1])
+        .collect();
+    sorted.reverse();
+    assert_eq!(descending, sorted);
+}
+
+#[test]
+fn s_cycles_columns_ascending_and_shift_s_reverses() {
+    let mut app = table_page(100, 40);
+    key(&mut app, KeyCode::Char('s'));
+    assert_eq!(app.gallery.table.sort_col, 1);
+    assert_eq!(app.gallery.table.dir, crate::table::Dir::Asc);
+    key(&mut app, KeyCode::Char('S'));
+    assert_eq!(app.gallery.table.dir, crate::table::Dir::Desc);
+}
+
+#[test]
+fn a_cell_too_narrow_for_its_text_is_cut_with_an_ellipsis() {
+    assert!(
+        crate::geom::text_width(crate::table::ROWS[2][0]) > 22,
+        "the demo name is longer than the fixed Name column width"
+    );
+    let mut app = table_page(100, 40);
+    let term = draw(&mut app, 100, 40);
+    let row2 = rect(&app, &gt(GTarget::TableRow(2)));
+    let text = row_text(&term, row2);
+    assert!(text.contains('…'), "{text:?}");
+}
+
+#[test]
+fn too_narrow_for_every_column_drops_low_priority_ones_but_never_the_first() {
+    let app = table_page(100, 40);
+    for col in 0..4 {
+        assert!(
+            app.hits.rect_of(&gt(GTarget::TableHeader(col))).is_some(),
+            "column {col} fits at 100 cols"
+        );
+    }
+    // A wide sidebar (same trick as the breadcrumb tests) narrows just the page.
+    let mut app = table_page(100, 40);
+    app.gallery.sidebar.width = 45;
+    draw(&mut app, 80, 40);
+    assert!(
+        app.hits.rect_of(&gt(GTarget::TableHeader(0))).is_some(),
+        "the first column is never dropped"
+    );
+    assert!(app.hits.rect_of(&gt(GTarget::TableHeader(1))).is_some());
+    assert!(app.hits.rect_of(&gt(GTarget::TableHeader(2))).is_none());
+    assert!(app.hits.rect_of(&gt(GTarget::TableHeader(3))).is_none());
+}

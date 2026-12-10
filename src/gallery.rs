@@ -6,10 +6,10 @@
 use ratatui::{
     buffer::Buffer,
     crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEventKind},
-    layout::Rect,
+    layout::{Constraint, Rect},
     style::Style,
     text::{Line, Span},
-    widgets::{Block, Gauge, Paragraph, Widget, Wrap},
+    widgets::{Block, Cell, Gauge, Paragraph, Row as TableRow, Table, Widget, Wrap},
 };
 
 use crate::{
@@ -21,6 +21,7 @@ use crate::{
     menu::{Menu, MenuAnchor, MenuItem},
     progress::{self, Job},
     sidebar::{self, SidebarState},
+    table::{self, TableState},
     tabs::{self, TabsState},
     toast::Level,
     tooltip,
@@ -34,7 +35,7 @@ pub struct Page {
     pub try_it: &'static str,
 }
 
-pub const PAGES: [Page; 15] = [
+pub const PAGES: [Page; 16] = [
     Page {
         name: "split panes",
         spec: "split-panes.md",
@@ -125,6 +126,12 @@ pub const PAGES: [Page; 15] = [
         lab: "src/tooltip.rs; demo rows: this page",
         try_it: "point at a row and wait, or ↑↓ to it: its tip shows in the status bar",
     },
+    Page {
+        name: "table",
+        spec: "table.md",
+        lab: "src/table.rs; demo rows: this page",
+        try_it: "↑↓ PgUp/PgDn Home/End or click a row; click a header or s/S to sort",
+    },
 ];
 
 pub const MENU_PAGE: usize = 2;
@@ -136,6 +143,7 @@ pub const TABS_PAGE: usize = 11;
 pub const CHOICE_PAGE: usize = 12;
 pub const CRUMB_PAGE: usize = 13;
 pub const TOOLTIP_PAGE: usize = 14;
+pub const TABLE_PAGE: usize = 15;
 
 pub const SIZES: [&str; 5] = ["small", "medium", "large", "ＸＬ 特大", "huge (n/a)"];
 
@@ -181,6 +189,12 @@ pub enum GTarget {
     CrumbBar,
     /// One of the tooltip demo rows.
     TipRow(usize),
+    /// A table header cell, by column index.
+    TableHeader(usize),
+    /// A table data row, by its position in `TableState::order` (not the row id).
+    TableRow(usize),
+    /// The table body, for the wheel.
+    TableBody,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -263,6 +277,7 @@ pub struct Gallery {
     pub choices: Choices,
     /// The tooltip page's keyboard-focused demo row.
     pub tip_cursor: usize,
+    pub table: TableState,
 }
 
 fn node(id: &str, status: Status, children: Vec<TreeNode<String>>) -> TreeNode<String> {
@@ -334,6 +349,7 @@ impl Default for Gallery {
             tabs: TabsState::default(),
             choices: Choices::default(),
             tip_cursor: 0,
+            table: TableState::default(),
         }
     }
 }
@@ -378,6 +394,19 @@ impl App {
         self.hits
             .rect_of(&g(GTarget::Section(section)))
             .map_or(0, |r| usize::from(r.height))
+    }
+
+    /// Rows available for data, excluding the header (`render_table`'s `visible`).
+    fn table_rows(&self) -> usize {
+        self.hits
+            .rect_of(&g(GTarget::TableBody))
+            .map_or(0, |r| usize::from(r.height).saturating_sub(1))
+    }
+
+    fn table_follow(&mut self) {
+        let rows = self.table_rows().max(1);
+        let gal = &mut self.gallery;
+        gal.table.scroll = table::follow(gal.table.scroll, gal.table.cursor, rows);
     }
 
     fn sections(&self) -> usize {
@@ -460,6 +489,38 @@ impl App {
                 KeyCode::Down | KeyCode::Char('j') if self.gallery.active == TOOLTIP_PAGE => {
                     self.gallery.tip_cursor =
                         (self.gallery.tip_cursor + 1).min(tooltip::ROWS.len() - 1);
+                }
+                KeyCode::Up | KeyCode::Char('k') if self.gallery.active == TABLE_PAGE => {
+                    self.gallery.table.step(-1);
+                    self.table_follow();
+                }
+                KeyCode::Down | KeyCode::Char('j') if self.gallery.active == TABLE_PAGE => {
+                    self.gallery.table.step(1);
+                    self.table_follow();
+                }
+                KeyCode::PageUp if self.gallery.active == TABLE_PAGE => {
+                    let page = self.table_rows().max(1) as isize;
+                    self.gallery.table.step(-page);
+                    self.table_follow();
+                }
+                KeyCode::PageDown if self.gallery.active == TABLE_PAGE => {
+                    let page = self.table_rows().max(1) as isize;
+                    self.gallery.table.step(page);
+                    self.table_follow();
+                }
+                KeyCode::Home | KeyCode::Char('g') if self.gallery.active == TABLE_PAGE => {
+                    self.gallery.table.edge(false);
+                    self.table_follow();
+                }
+                KeyCode::End | KeyCode::Char('G') if self.gallery.active == TABLE_PAGE => {
+                    self.gallery.table.edge(true);
+                    self.table_follow();
+                }
+                KeyCode::Char('s') if self.gallery.active == TABLE_PAGE => {
+                    self.gallery.table.sort_next()
+                }
+                KeyCode::Char('S') if self.gallery.active == TABLE_PAGE => {
+                    self.gallery.table.sort_reverse()
                 }
                 KeyCode::Char('r') => self.gallery_reload(),
                 _ => {}
@@ -549,6 +610,13 @@ impl App {
                 let rows = gal.tree.rows(&gal.roots).len();
                 gal.tree.scroll = (gal.tree.scroll + 1).min(rows.saturating_sub(1))
             }
+            (MouseEventKind::ScrollUp, GTarget::TableBody | GTarget::TableRow(_)) => {
+                gal.table.scroll = gal.table.scroll.saturating_sub(1)
+            }
+            (MouseEventKind::ScrollDown, GTarget::TableBody | GTarget::TableRow(_)) => {
+                let last = gal.table.order.len().saturating_sub(1);
+                gal.table.scroll = (gal.table.scroll + 1).min(last)
+            }
             (MouseEventKind::Down(MouseButton::Left), target) => match target {
                 // A single click navigates in a sidebar.
                 GTarget::Page(i) => {
@@ -616,7 +684,15 @@ impl App {
                     gal.navigating = false;
                     gal.tip_cursor = *i;
                 }
-                GTarget::Section(_) | GTarget::TabBar | GTarget::CrumbBar => {}
+                GTarget::TableHeader(col) => {
+                    gal.navigating = false;
+                    gal.table.sort_by(*col);
+                }
+                GTarget::TableRow(i) => {
+                    gal.navigating = false;
+                    gal.table.cursor = *i;
+                }
+                GTarget::Section(_) | GTarget::TabBar | GTarget::CrumbBar | GTarget::TableBody => {}
             },
             _ => {}
         }
@@ -1029,6 +1105,16 @@ fn render_page(buf: &mut Buffer, area: Rect, app: &App, hits: &mut HitMap<Target
             hits,
         );
     }
+    let table_top = inner.y + 6;
+    if gal.active == TABLE_PAGE && inner.bottom() > table_top + 1 {
+        let height = inner.bottom() - 1 - table_top;
+        render_table(
+            buf,
+            Rect::new(inner.x, table_top, inner.width, height),
+            app,
+            hits,
+        );
+    }
     let mut x = inner.x;
     for (label, target) in controls(gal) {
         let w = text_width(label).min(inner.right().saturating_sub(x));
@@ -1191,6 +1277,67 @@ fn render_tooltip_rows(buf: &mut Buffer, area: Rect, app: &App, hits: &mut HitMa
         let text = tooltip::text(row, rect.width);
         Span::styled(text, style).render(rect, buf);
         hits.push(rect, g(GTarget::TipRow(i)));
+    }
+}
+
+/// The demo table: a built-in `Table`, with the row cursor, hover and hit rects managed by
+/// hand (`table.md`). Columns too wide for `area` drop, low priority first (never the
+/// first); rows beyond `area`'s height scroll, the cursor sticky in view.
+fn render_table(buf: &mut Buffer, area: Rect, app: &App, hits: &mut HitMap<Target>) {
+    let theme = &app.theme;
+    let gal = &app.gallery;
+    let t = &gal.table;
+    if area.height == 0 {
+        return;
+    }
+    hits.push(area, g(GTarget::TableBody));
+    let cols = table::visible_columns(area.width);
+    let placed = table::column_x(&cols);
+    let visible = usize::from(area.height.saturating_sub(1));
+    let window: Vec<(usize, usize)> = t
+        .order
+        .iter()
+        .enumerate()
+        .skip(t.scroll)
+        .take(visible)
+        .map(|(pos, &rid)| (pos, rid))
+        .collect();
+    let header = TableRow::new(
+        placed
+            .iter()
+            .map(|&(ci, _, _)| Cell::from(table::COLUMNS[ci].title)),
+    )
+    .style(theme.muted());
+    let rows: Vec<TableRow> = window
+        .iter()
+        .map(|&(pos, rid)| {
+            let hover = app.hover == Some(g(GTarget::TableRow(pos)));
+            let style = row_style(app, !gal.navigating && pos == t.cursor, false, hover);
+            TableRow::new(
+                placed
+                    .iter()
+                    .map(|&(ci, _, w)| Cell::from(table::cell(rid, ci, w))),
+            )
+            .style(style)
+        })
+        .collect();
+    let widths: Vec<Constraint> = placed
+        .iter()
+        .map(|&(_, _, w)| Constraint::Length(w))
+        .collect();
+    Table::new(rows, widths).header(header).render(area, buf);
+    for &(ci, x, w) in &placed {
+        hits.push(
+            Rect::new(area.x + x, area.y, w, 1),
+            g(GTarget::TableHeader(ci)),
+        );
+    }
+    for (row_i, &(pos, _)) in window.iter().enumerate() {
+        let y = area.y + 1 + row_i as u16;
+        hits.push(
+            Rect::new(area.x, y, area.width, 1),
+            g(GTarget::TableRow(pos)),
+        );
     }
 }
 
