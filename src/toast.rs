@@ -84,6 +84,11 @@ impl Toasts {
         self.items.retain(|t| t.id != id);
     }
 
+    /// The keyboard path to dismissal (contracts C5): the newest goes first.
+    pub fn dismiss_newest(&mut self) {
+        self.items.pop();
+    }
+
     /// Count down every timed toast except the one under the pointer (reading pauses it).
     pub fn tick(&mut self, hovered: Option<u64>) {
         for t in &mut self.items {

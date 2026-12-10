@@ -90,7 +90,7 @@ pub fn bar(app: &App) -> Bar {
         };
     }
     let message = (!app.status.is_empty()).then(|| app.status.clone());
-    let hints = match &app.overlay {
+    let mut hints = match &app.overlay {
         Some(Overlay::Menu(_)) => vec![
             h("esc", "close", ESC, 0),
             h("↵", "choose", ENTER, 1),
@@ -127,6 +127,14 @@ pub fn bar(app: &App) -> Bar {
             Mode::Gallery => gallery_hints(app),
         },
     };
+    if app.overlay.is_none() && !app.toasts.items.is_empty() {
+        hints.push(Hint {
+            key: "ctrl-x",
+            label: "dismiss toast",
+            press: Some(KeyEvent::new(KeyCode::Char('x'), KeyModifiers::CONTROL)),
+            priority: 2,
+        });
+    }
     Bar { message, hints }
 }
 

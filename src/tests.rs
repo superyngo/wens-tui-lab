@@ -1807,3 +1807,25 @@ fn a_full_taskbar_never_pushes_out_quit() {
         assert!(text.trim_end().ends_with("q quit"), "{w}: {text}");
     }
 }
+
+#[test]
+fn ctrl_x_dismisses_the_newest_toast_and_its_hint_shows_only_with_a_toast() {
+    let mut app = toast_page();
+    let dismiss = Target::Hint(KeyEvent::new(KeyCode::Char('x'), KeyModifiers::CONTROL));
+    draw(&mut app, 160, 24);
+    assert!(app.hits.rect_of(&dismiss).is_none());
+    key(&mut app, KeyCode::Char('e'));
+    key(&mut app, KeyCode::Char('w'));
+    draw(&mut app, 160, 24);
+    assert!(app.hits.rect_of(&dismiss).is_some());
+    ctrl(&mut app, 'x');
+    assert_eq!(app.toasts.items.len(), 1);
+    assert_eq!(app.toasts.items[0].level, Level::Error);
+    ctrl(&mut app, 'x');
+    assert!(app.toasts.items.is_empty());
+    // With no toast, ctrl-x is still not the tile `x` (close pane).
+    let mut tile = self::app();
+    ctrl(&mut tile, 'x');
+    assert!(tile.overlay.is_none());
+    assert_eq!(tile.root.leaves().len(), 3);
+}

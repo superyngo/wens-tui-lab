@@ -207,6 +207,10 @@ impl App {
             KeyCode::F(2) => self.mode = Mode::Desk,
             KeyCode::F(3) => self.mobile.force = true,
             KeyCode::F(4) => self.mode = Mode::Gallery,
+            // Toasts never take focus, so they get one global key instead (toast.md).
+            KeyCode::Char('x') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                self.toasts.dismiss_newest()
+            }
             _ if self.mode == Mode::Tile => self.tile_key(key),
             _ if self.mode == Mode::Gallery => self.gallery_key(key),
             _ => self.desk_key(key),
