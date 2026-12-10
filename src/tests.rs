@@ -1829,3 +1829,167 @@ fn ctrl_x_dismisses_the_newest_toast_and_its_hint_shows_only_with_a_toast() {
     assert!(tile.overlay.is_none());
     assert_eq!(tile.root.leaves().len(), 3);
 }
+
+// ------------------------------------------------------------------- tabs
+
+fn tabs_page(w: u16) -> App {
+    let mut app = gallery(w, 40);
+    let at = center(&app, &gt(GTarget::Page(crate::gallery::TABS_PAGE)));
+    mouse(&mut app, LEFT, at);
+    app
+}
+
+fn tab_row(app: &mut App) -> String {
+    let (w, h) = app.size;
+    let bar = rect(app, &gt(GTarget::TabBar));
+    let term = draw(app, w, h);
+    row_text(&term, bar)
+}
+
+#[test]
+fn tabs_fit_without_markers_when_there_is_room() {
+    let mut app = tabs_page(120);
+    for i in 0..crate::tabs::TITLES.len() {
+        assert!(app.hits.rect_of(&gt(GTarget::Tab(i))).is_some(), "tab {i}");
+    }
+    assert!(app.hits.rect_of(&gt(GTarget::TabMore(false))).is_none());
+    assert!(app.hits.rect_of(&gt(GTarget::TabMore(true))).is_none());
+    let row = tab_row(&mut app);
+    assert!(
+        row.contains(" 設定 settings ") && row.contains(" ＷＩＤＥ 寬字 "),
+        "{row}"
+    );
+    // Wide titles: each tab's rect is exactly its display width.
+    assert_eq!(rect(&app, &gt(GTarget::Tab(1))).width, 15);
+}
+
+#[test]
+fn overflowing_tabs_scroll_and_keep_the_active_tab_in_view() {
+    let mut app = tabs_page(80);
+    assert!(
+        app.hits.rect_of(&gt(GTarget::TabMore(false))).is_none(),
+        "nothing to the left"
+    );
+    assert!(app.hits.rect_of(&gt(GTarget::TabMore(true))).is_some());
+    let last = crate::tabs::TITLES.len() - 1;
+    for _ in 0..last {
+        key(&mut app, KeyCode::Right);
+        let i = app.gallery.tabs.active;
+        let r = rect(&app, &gt(GTarget::Tab(i)));
+        assert_eq!(
+            r.width,
+            crate::geom::text_width(&crate::tabs::label(crate::tabs::TITLES[i])),
+            "tab {i} whole"
+        );
+    }
+    assert!(app.hits.rect_of(&gt(GTarget::TabMore(false))).is_some());
+    assert!(
+        app.hits.rect_of(&gt(GTarget::TabMore(true))).is_none(),
+        "nothing to the right"
+    );
+    // Moving back inside the view does not scroll (sticky).
+    let first = app.gallery.tabs.first;
+    key(&mut app, KeyCode::Left);
+    assert_eq!(app.gallery.tabs.first, first);
+    for _ in 0..last {
+        key(&mut app, KeyCode::Left);
+    }
+    assert_eq!(app.gallery.tabs.first, 0);
+    assert!(app.hits.rect_of(&gt(GTarget::Tab(0))).is_some());
+}
+
+#[test]
+fn tab_keys_clamp_jump_and_alias() {
+    let mut app = tabs_page(120);
+    key(&mut app, KeyCode::Left);
+    assert_eq!(app.gallery.tabs.active, 0, "clamped at the first tab");
+    key(&mut app, KeyCode::Char(']'));
+    assert_eq!(app.gallery.tabs.active, 1);
+    key(&mut app, KeyCode::Char('['));
+    assert_eq!(app.gallery.tabs.active, 0);
+    key(&mut app, KeyCode::Char('7'));
+    assert_eq!(app.gallery.tabs.active, 6);
+    key(&mut app, KeyCode::Right);
+    assert_eq!(app.gallery.tabs.active, 6, "clamped at the last tab");
+    key(&mut app, KeyCode::Char('9'));
+    assert_eq!(app.gallery.tabs.active, 6, "no tab 9");
+    key(&mut app, KeyCode::Char('3'));
+    assert_eq!(app.gallery.tabs.active, 2);
+}
+
+#[test]
+fn clicking_a_tab_or_a_marker_switches() {
+    let mut app = tabs_page(80);
+    let at = center(&app, &gt(GTarget::Tab(2)));
+    mouse(&mut app, LEFT, at);
+    assert_eq!(app.gallery.tabs.active, 2);
+    let at = center(&app, &gt(GTarget::TabMore(true)));
+    mouse(&mut app, LEFT, at);
+    assert_eq!(app.gallery.tabs.active, 3, "› = next tab, same as →");
+    while app.hits.rect_of(&gt(GTarget::TabMore(false))).is_none() {
+        key(&mut app, KeyCode::Right);
+    }
+    let before = app.gallery.tabs.active;
+    let at = center(&app, &gt(GTarget::TabMore(false)));
+    mouse(&mut app, LEFT, at);
+    assert_eq!(app.gallery.tabs.active, before - 1, "‹ = previous tab");
+}
+
+#[test]
+fn tab_pane_follows_the_active_tab_and_resize_keeps_it_in_view() {
+    let mut app = tabs_page(120);
+    key(&mut app, KeyCode::Char('6'));
+    let term = draw(&mut app, 120, 40);
+    let bar = rect(&app, &gt(GTarget::TabBar));
+    let pane = row_text(&term, Rect::new(bar.x, bar.y + 2, bar.width, 1));
+    assert!(pane.contains("pane 6/7: ＷＩＤＥ 寬字"), "{pane}");
+    // Narrower: the stored first tab is stale, the frame still shows the active one.
+    draw(&mut app, 70, 40);
+    assert!(app.hits.rect_of(&gt(GTarget::Tab(5))).is_some());
+    assert!(app.hits.rect_of(&gt(GTarget::TabMore(false))).is_some());
+}
+
+#[test]
+fn active_tab_is_the_cursor_only_while_the_page_has_focus() {
+    let mut app = tabs_page(120);
+    let term = draw(&mut app, 120, 40);
+    let r = rect(&app, &gt(GTarget::Tab(0)));
+    assert_eq!(style_at(&term, r).bg, app.theme.focus().bg);
+    key(&mut app, KeyCode::Tab);
+    let term = draw(&mut app, 120, 40);
+    assert_eq!(
+        style_at(&term, r).bg,
+        app.theme.selection().bg,
+        "sidebar has the cursor"
+    );
+    assert_eq!(app.gallery.tabs.active, 0);
+}
+
+#[test]
+fn tab_hints_show_only_valid_directions_and_press_their_key() {
+    let mut app = tabs_page(120);
+    let term = draw(&mut app, 120, 40);
+    let text = bar_text(&term, &app);
+    assert!(
+        text.contains("→ next tab") && !text.contains("← prev tab"),
+        "{text}"
+    );
+    let at = center(&app, &hint_target(KeyCode::Right));
+    mouse(&mut app, LEFT, at);
+    assert_eq!(app.gallery.tabs.active, 1);
+    key(&mut app, KeyCode::Char('7'));
+    let term = draw(&mut app, 120, 40);
+    let text = bar_text(&term, &app);
+    assert!(
+        text.contains("← prev tab") && !text.contains("→ next tab"),
+        "{text}"
+    );
+}
+
+#[test]
+fn tab_keys_belong_to_the_tabs_page_only() {
+    let mut app = progress_page();
+    key(&mut app, KeyCode::Right);
+    key(&mut app, KeyCode::Char('3'));
+    assert_eq!(app.gallery.tabs, crate::tabs::TabsState::default());
+}

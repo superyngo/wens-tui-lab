@@ -4,6 +4,7 @@
 
 ### 2026-12-10
 
+- feat: tabs (`src/tabs.rs`) and a gallery tabs page: seven tabs with CJK titles, `←` `→` (aliases `[` `]`) clamped at the ends, `1`–`7` jump, click a tab; when the titles overflow, the row scrolls between clickable `‹` `›` markers (= previous / next tab), the active tab is always whole and in view, and the first shown tab only moves when the active one would leave the view; the active tab is the page cursor only while the page has focus; hints show only the valid direction
 - feat: `ctrl-x` dismisses the newest toast — the keyboard path contracts C5 requires, since toasts never take focus; its hint shows only while a toast is up; ctrl-x never reaches tile's `x` (close pane)
 - feat: the status bar's mode tabs and taskbar stop short of the priority-0 hints, so `q quit` / `esc` stay visible with a full taskbar; zero-width bar buttons no longer advance the cursor; `scripts/pty/s7.json` (gallery at 120×40: hint click, toast stack and expiry, job spinner → gauge → pause → cancel → done, 70 columns); BACKLOG L2 (gallery shows the desk taskbar)
 - feat: progress / spinner (`src/progress.rs`) and a gallery page with a demo job (`↵` start / pause / resume, `x` cancel, or its buttons): braille spinner while the size is unknown (no fake bar), then a built-in `Gauge` with a percentage label that drops below 10 columns; frames come from the tick count; paused and cancelled jobs stop ticking and keep a muted bar; cancel is muted and unclickable when not valid; the job runs off-page and raises one toast when done

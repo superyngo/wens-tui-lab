@@ -19,6 +19,7 @@ use crate::{
     menu::{Menu, MenuAnchor, MenuItem},
     progress::{self, Job},
     sidebar::{self, SidebarState},
+    tabs::{self, TabsState},
     toast::Level,
     tree::{self, Status, TreeNode, TreeState},
 };
@@ -30,7 +31,7 @@ pub struct Page {
     pub try_it: &'static str,
 }
 
-pub const PAGES: [Page; 11] = [
+pub const PAGES: [Page; 12] = [
     Page {
         name: "split panes",
         spec: "split-panes.md",
@@ -97,6 +98,12 @@ pub const PAGES: [Page; 11] = [
         lab: "src/progress.rs; demo job: this page",
         try_it: "↵ starts a job: a spinner while its size is unknown, then a gauge; x cancels",
     },
+    Page {
+        name: "tabs",
+        spec: "tabs.md",
+        lab: "src/tabs.rs; demo tabs: this page",
+        try_it: "← → or 1–7 switch tabs; narrow the window and the row scrolls between ‹ ›",
+    },
 ];
 
 pub const MENU_PAGE: usize = 2;
@@ -104,6 +111,7 @@ pub const MODAL_PAGE: usize = 3;
 pub const SIDEBAR_PAGE: usize = 4;
 pub const TOAST_PAGE: usize = 9;
 pub const PROGRESS_PAGE: usize = 10;
+pub const TABS_PAGE: usize = 11;
 
 pub const SIZES: [&str; 5] = ["small", "medium", "large", "ＸＬ 特大", "huge (n/a)"];
 
@@ -132,6 +140,11 @@ pub enum GTarget {
     Toast(Level),
     JobToggle,
     JobCancel,
+    Tab(usize),
+    /// Overflow marker: `true` = the `›` on the right.
+    TabMore(bool),
+    /// The whole tab row; its width drives `TabsState::follow`.
+    TabBar,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -208,6 +221,7 @@ pub struct Gallery {
     pub choice: Option<usize>,
     /// The progress page's demo job.
     pub job: Job,
+    pub tabs: TabsState,
 }
 
 fn node(id: &str, status: Status, children: Vec<TreeNode<String>>) -> TreeNode<String> {
@@ -267,6 +281,7 @@ impl Default for Gallery {
             drag: None,
             choice: None,
             job: Job::default(),
+            tabs: TabsState::default(),
         }
     }
 }
@@ -351,6 +366,18 @@ impl App {
                 KeyCode::Enter if self.gallery.active == PROGRESS_PAGE => self.gallery.job.toggle(),
                 KeyCode::Char('x') if self.gallery.active == PROGRESS_PAGE => {
                     self.gallery.job.cancel()
+                }
+                KeyCode::Left | KeyCode::Char('[') if self.gallery.active == TABS_PAGE => {
+                    self.tab_step(-1)
+                }
+                KeyCode::Right | KeyCode::Char(']') if self.gallery.active == TABS_PAGE => {
+                    self.tab_step(1)
+                }
+                KeyCode::Char(c @ '1'..='9') if self.gallery.active == TABS_PAGE => {
+                    self.gallery
+                        .tabs
+                        .jump(c as usize - '0' as usize, tabs::TITLES.len());
+                    self.tab_follow();
                 }
                 KeyCode::Char('r') => self.gallery_reload(),
                 _ => {}
@@ -473,7 +500,16 @@ impl App {
                 GTarget::Toast(level) => self.demo_toast(*level),
                 GTarget::JobToggle => gal.job.toggle(),
                 GTarget::JobCancel => gal.job.cancel(),
-                GTarget::Section(_) => {}
+                GTarget::Tab(i) => {
+                    gal.tabs.active = *i;
+                    gal.navigating = false;
+                    self.tab_follow();
+                }
+                GTarget::TabMore(right) => {
+                    self.gallery.navigating = false;
+                    self.tab_step(if *right { 1 } else { -1 });
+                }
+                GTarget::Section(_) | GTarget::TabBar => {}
             },
             _ => {}
         }
@@ -544,6 +580,20 @@ impl App {
             Level::Error => "build failed: 3 errors in src/ＷＩＤＥ.rs (click to dismiss)",
         };
         self.toasts.push(level, text);
+    }
+
+    /// ← → and the markers: neighbouring tab, clamped.
+    fn tab_step(&mut self, delta: isize) {
+        self.gallery.tabs.step(delta, tabs::TITLES.len());
+        self.tab_follow();
+    }
+
+    fn tab_follow(&mut self) {
+        let width = self
+            .hits
+            .rect_of(&g(GTarget::TabBar))
+            .map_or(0, |r| r.width);
+        self.gallery.tabs.follow(&tabs::TITLES, width);
     }
 
     pub fn open_info(&mut self) {
@@ -786,6 +836,14 @@ fn render_page(buf: &mut Buffer, area: Rect, app: &App, hits: &mut HitMap<Target
             app,
         );
     }
+    if gal.active == TABS_PAGE && inner.height >= 4 {
+        render_tabs(
+            buf,
+            Rect::new(inner.x, inner.bottom() - 4, inner.width, 3),
+            app,
+            hits,
+        );
+    }
     let mut x = inner.x;
     for (label, target) in controls(gal) {
         let w = text_width(label).min(inner.right().saturating_sub(x));
@@ -803,6 +861,47 @@ fn render_page(buf: &mut Buffer, area: Rect, app: &App, hits: &mut HitMap<Target
             hits.push(rect, g(target));
         }
         x += w + 1;
+    }
+}
+
+/// Tab row, a rule under it, then the active tab's pane.
+fn render_tabs(buf: &mut Buffer, area: Rect, app: &App, hits: &mut HitMap<Target>) {
+    let theme = &app.theme;
+    let gal = &app.gallery;
+    let state = &gal.tabs;
+    let bar = Rect::new(area.x, area.y, area.width, 1);
+    buf.set_style(area, theme.panel());
+    hits.push(bar, g(GTarget::TabBar));
+    let placed = tabs::layout(&tabs::TITLES, state.active, state.first, bar.width);
+    for (i, x, w) in &placed.tabs {
+        let rect = Rect::new(bar.x + x, bar.y, *w, 1);
+        let hover = app.hover == Some(g(GTarget::Tab(*i)));
+        // The active tab is the page's cursor while the page has focus (`ui.focus-visible`).
+        let active = *i == state.active;
+        let style = row_style(app, active && !gal.navigating, active, hover);
+        let text = truncate_to_width(&tabs::label(tabs::TITLES[*i]), *w);
+        Span::styled(fit_width(&text, *w), style).render(rect, buf);
+        hits.push(rect, g(GTarget::Tab(*i)));
+    }
+    for (shown, right, glyph, x) in [
+        (placed.left, false, "‹", bar.x),
+        (placed.right, true, "›", bar.right().saturating_sub(1)),
+    ] {
+        if shown {
+            let rect = Rect::new(x, bar.y, 1, 1);
+            Span::styled(glyph, theme.accent()).render(rect, buf);
+            hits.push(rect, g(GTarget::TabMore(right)));
+        }
+    }
+    if area.height >= 2 {
+        let rule = Rect::new(area.x, area.y + 1, area.width, 1);
+        Span::styled("─".repeat(usize::from(area.width)), theme.muted()).render(rule, buf);
+    }
+    if area.height >= 3 {
+        let pane = Rect::new(area.x, area.y + 2, area.width, area.height - 2);
+        let title = tabs::TITLES[state.active];
+        let text = format!(" pane {}/{}: {title}", state.active + 1, tabs::TITLES.len());
+        Paragraph::new(truncate_to_width(&text, pane.width)).render(pane, buf);
     }
 }
 

@@ -182,6 +182,17 @@ fn gallery_hints(app: &App) -> Vec<Hint> {
                     hints.push(h("x", "cancel", ch('x'), 1));
                 }
             }
+            gallery::TABS_PAGE => {
+                let last = crate::tabs::TITLES.len() - 1;
+                let tab = gal.tabs.active;
+                if tab > 0 {
+                    hints.push(h("←", "prev tab", Some(KeyCode::Left), 1));
+                }
+                if tab < last {
+                    hints.push(h("→", "next tab", Some(KeyCode::Right), 1));
+                }
+                hints.push(h("1-7", "jump", None, 2));
+            }
             gallery::TOAST_PAGE => hints.extend([
                 h("i", "info", ch('i'), 1),
                 h("w", "warning", ch('w'), 1),
