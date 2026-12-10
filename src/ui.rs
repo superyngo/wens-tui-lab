@@ -289,7 +289,7 @@ fn render_bar(buf: &mut Buffer, bar: Rect, app: &App, hits: &mut HitMap<Target>)
             theme.panel().patch(theme.accent()),
             Target::LayoutButton,
         );
-    } else {
+    } else if app.mode == Mode::Desk {
         // Taskbar: one button per window in creation order (stable, unlike z-order).
         let mut ids: Vec<_> = app
             .desk

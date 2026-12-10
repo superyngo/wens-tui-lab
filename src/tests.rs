@@ -1810,6 +1810,19 @@ fn a_full_taskbar_never_pushes_out_quit() {
 }
 
 #[test]
+fn the_gallery_bar_has_no_taskbar() {
+    let mut app = gallery(80, 40);
+    draw(&mut app, 80, 40);
+    assert!(
+        app.hits.rect_of(&Target::TaskButton(1)).is_none(),
+        "gallery is not desk mode"
+    );
+    let term = draw(&mut app, 80, 40);
+    let text = bar_text(&term, &app);
+    assert!(!text.contains('▪') && !text.contains('▫'), "{text}");
+}
+
+#[test]
 fn ctrl_x_dismisses_the_newest_toast_and_its_hint_shows_only_with_a_toast() {
     let mut app = toast_page();
     let dismiss = Target::Hint(KeyEvent::new(KeyCode::Char('x'), KeyModifiers::CONTROL));
@@ -2126,9 +2139,8 @@ fn choice_cursor_shows_only_while_the_page_has_focus() {
 
 #[test]
 fn choice_hints_name_what_space_does() {
-    // Wide enough for the desk taskbar the gallery bar still shows (lab BACKLOG L2).
-    let mut app = choice_page(160);
-    let term = draw(&mut app, 160, 40);
+    let mut app = choice_page(80);
+    let term = draw(&mut app, 80, 40);
     let text = bar_text(&term, &app);
     assert!(
         text.contains("space toggle") && !text.contains("←→ pick"),
@@ -2139,7 +2151,7 @@ fn choice_hints_name_what_space_does() {
     assert_eq!(app.gallery.choices.items, [true; 3], "hint press = Space");
     let at = center(&app, &gt(GTarget::ChoiceOption(1)));
     mouse(&mut app, LEFT, at);
-    let term = draw(&mut app, 160, 40);
+    let term = draw(&mut app, 80, 40);
     let text = bar_text(&term, &app);
     assert!(
         text.contains("space next") && text.contains("←→ pick"),
@@ -2391,17 +2403,15 @@ fn moving_off_a_key_a_click_or_a_resize_hides_the_popup_and_dwelling_again_rearm
 
 #[test]
 fn the_focused_row_shows_its_tip_in_the_status_line_not_a_popup() {
-    // 160 columns: the demo taskbar does not yet squeeze out the message (known gap, lab
-    // BACKLOG L2).
-    let mut app = tooltip_page(160, 40);
-    let term = draw(&mut app, 160, 40);
+    let mut app = tooltip_page(90, 40);
+    let term = draw(&mut app, 90, 40);
     assert!(bar_text(&term, &app).contains("Save: Write changes to disk"));
     key(&mut app, KeyCode::Down);
-    let term = draw(&mut app, 160, 40);
+    let term = draw(&mut app, 90, 40);
     assert!(bar_text(&term, &app).contains("Export: Export as JSON, CSV, or Markdown"));
     // Leaving the page (navigating the sidebar) drops the status tip.
     key(&mut app, KeyCode::Tab);
-    let term = draw(&mut app, 160, 40);
+    let term = draw(&mut app, 90, 40);
     assert!(!bar_text(&term, &app).contains("Export:"));
 }
 
@@ -2420,8 +2430,7 @@ fn a_row_too_long_for_its_width_is_truncated_but_its_tip_is_the_full_text() {
     for _ in 0..2 {
         key(&mut app, KeyCode::Down);
     }
-    // Widen just the bar check (known gap, lab BACKLOG L2): the tip itself never truncates.
-    let term = draw(&mut app, 160, 40);
+    let term = draw(&mut app, 155, 40);
     assert!(bar_text(&term, &app).contains(full));
     let popup = tooltip::place(row, full, Rect::new(0, 0, 80, 39)).unwrap();
     mouse(&mut app, MouseEventKind::Moved, (row.x + 2, row.y));

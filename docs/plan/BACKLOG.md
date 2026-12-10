@@ -9,7 +9,6 @@ last checked against the tree — not when it was opened.
 
 | ID | Opened | Verified | Pri | Finding | Evidence | Effort | Acceptance |
 |---|---|---|---|---|---|---|---|
-| L2 | 2026-12-10 | 2026-12-10 | P3 | Gallery mode's status bar shows the desk taskbar (one button per desk window), crowding the key hints; it belongs to desk mode only | `src/ui.rs` `render_bar`: the `else` branch of `if app.mode == Mode::Tile` also runs for `Mode::Gallery`; `scripts/pty/s7.json` shots | S | Bug protocol: report, approval before the fix; then gallery's bar has no taskbar and a test says so |
 
 ## Pending verification
 
@@ -42,3 +41,4 @@ that would promote it to Open, and the date it was last re-read.
 | ID | Finding | Closed by |
 |---|---|---|
 | L1 | Zero-item bottom sheet panicked on Up/Down/j/k (`% 0`, usize underflow) and Enter (`items[0]`); reproduced by a test (panic at `src/mobile.rs:683`), not reachable from the app's own sheets | `948a0c8`: guards in `mobile_key` sheet branch; test `empty_sheet_keys_are_no_ops` |
+| L2 | Gallery mode's status bar showed the desk taskbar (one button per desk window), crowding the key hints; it belongs to desk mode only | `render_bar`'s taskbar branch now requires `Mode::Desk`; `the_gallery_bar_has_no_taskbar` added, the two tests that widened around the bug run at a normal width again; confirmed in a real pty at 80 cols (taskbar gone in gallery, still present in desk) |
