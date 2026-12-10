@@ -605,8 +605,9 @@ fn every_mobile_target_is_at_least_two_rows() {
 
 // ----------------------------------------------------------------- gallery
 
-use crate::gallery::{GTarget, MENU_PAGE, MODAL_PAGE, Prefs};
+use crate::gallery::{GTarget, MENU_PAGE, MODAL_PAGE, Prefs, TOOLTIP_PAGE};
 use crate::sidebar::{MIN_MAIN, RAIL_WIDTH};
+use crate::tooltip;
 
 fn gallery(w: u16, h: u16) -> App {
     gallery_with(Theme::dark(), w, h)
@@ -2296,4 +2297,135 @@ fn very_narrow_breadcrumb_keeps_the_current_node() {
         panic!("menu open");
     };
     assert_eq!(menu.items.len(), 3, "every ancestor is in the menu");
+}
+
+// ------------------------------------------------------------------ tooltip
+
+fn tooltip_page(w: u16, h: u16) -> App {
+    let mut app = gallery(w, h);
+    let at = center(&app, &gt(GTarget::Page(TOOLTIP_PAGE)));
+    mouse(&mut app, LEFT, at);
+    app
+}
+
+/// The screen the popup is clamped into: the frame minus the one-row bar (`ui.rs`).
+fn work_area(app: &App) -> Rect {
+    let (w, h) = app.size;
+    Rect::new(0, 0, w, h - 1)
+}
+
+#[test]
+fn hovering_a_row_shows_its_tip_only_after_the_dwell() {
+    let mut app = tooltip_page(100, 40);
+    let row = rect(&app, &gt(GTarget::TipRow(0)));
+    let popup = tooltip::place(row, "Write changes to disk", work_area(&app)).unwrap();
+    mouse(&mut app, MouseEventKind::Moved, (row.x + 2, row.y));
+    assert_eq!(app.hover_ticks, 0);
+    for _ in 0..tooltip::DWELL_TICKS - 1 {
+        app.tick();
+    }
+    let (w, h) = app.size;
+    let term = draw(&mut app, w, h);
+    assert!(
+        !row_text(&term, popup).contains("Write changes"),
+        "not dwelled yet"
+    );
+    app.tick();
+    let term = draw(&mut app, w, h);
+    assert_eq!(app.hover_ticks, tooltip::DWELL_TICKS);
+    assert!(row_text(&term, popup).contains("Write changes to disk"));
+}
+
+#[test]
+fn the_popup_does_not_block_a_click_on_what_it_covers() {
+    let mut app = tooltip_page(100, 40);
+    let row0 = rect(&app, &gt(GTarget::TipRow(0)));
+    mouse(&mut app, MouseEventKind::Moved, (row0.x + 2, row0.y));
+    ticks(&mut app, tooltip::DWELL_TICKS.into());
+    let popup = tooltip::place(row0, "Write changes to disk", work_area(&app)).unwrap();
+    let (w, h) = app.size;
+    draw(&mut app, w, h);
+    // The popup sits over row 1, but it is not in the hit map: a click there still reaches
+    // row 1, not a tooltip target.
+    assert_eq!(
+        app.hits.hit(popup.x, popup.y),
+        Some(Target::Gallery(GTarget::TipRow(1)))
+    );
+    mouse(&mut app, LEFT, (popup.x, popup.y));
+    assert_eq!(app.gallery.tip_cursor, 1);
+}
+
+#[test]
+fn moving_off_a_key_a_click_or_a_resize_hides_the_popup_and_dwelling_again_rearms_it() {
+    let mut app = tooltip_page(100, 40);
+    let row = rect(&app, &gt(GTarget::TipRow(0)));
+    let arm = |app: &mut App| {
+        mouse(app, MouseEventKind::Moved, (row.x + 2, row.y));
+        ticks(app, tooltip::DWELL_TICKS.into());
+    };
+
+    arm(&mut app);
+    assert_eq!(app.hover_ticks, tooltip::DWELL_TICKS);
+    mouse(&mut app, MouseEventKind::Moved, (0, 0));
+    assert_eq!(app.hover_ticks, 0, "move off");
+
+    arm(&mut app);
+    key(&mut app, KeyCode::Char('z'));
+    assert_eq!(app.hover_ticks, 0, "any key");
+
+    arm(&mut app);
+    mouse(&mut app, LEFT, (row.x + 2, row.y));
+    assert_eq!(app.hover_ticks, 0, "a click");
+
+    arm(&mut app);
+    app.on_resize();
+    assert_eq!(app.hover_ticks, 0, "a resize");
+
+    arm(&mut app);
+    assert_eq!(
+        app.hover_ticks,
+        tooltip::DWELL_TICKS,
+        "dwelling again rearms it"
+    );
+}
+
+#[test]
+fn the_focused_row_shows_its_tip_in_the_status_line_not_a_popup() {
+    // 160 columns: the demo taskbar does not yet squeeze out the message (known gap, lab
+    // BACKLOG L2).
+    let mut app = tooltip_page(160, 40);
+    let term = draw(&mut app, 160, 40);
+    assert!(bar_text(&term, &app).contains("Save: Write changes to disk"));
+    key(&mut app, KeyCode::Down);
+    let term = draw(&mut app, 160, 40);
+    assert!(bar_text(&term, &app).contains("Export: Export as JSON, CSV, or Markdown"));
+    // Leaving the page (navigating the sidebar) drops the status tip.
+    key(&mut app, KeyCode::Tab);
+    let term = draw(&mut app, 160, 40);
+    assert!(!bar_text(&term, &app).contains("Export:"));
+}
+
+#[test]
+fn a_row_too_long_for_its_width_is_truncated_but_its_tip_is_the_full_text() {
+    let full = "design doc: the sections every spec follows, in order";
+    let mut app = tooltip_page(80, 40);
+    let row = rect(&app, &gt(GTarget::TipRow(2)));
+    assert!(
+        row.width < crate::geom::text_width(full),
+        "narrow enough to truncate"
+    );
+    let term = draw(&mut app, 80, 40);
+    let text = row_text(&term, row);
+    assert!(text.ends_with('…'), "{text:?}");
+    for _ in 0..2 {
+        key(&mut app, KeyCode::Down);
+    }
+    // Widen just the bar check (known gap, lab BACKLOG L2): the tip itself never truncates.
+    let term = draw(&mut app, 160, 40);
+    assert!(bar_text(&term, &app).contains(full));
+    let popup = tooltip::place(row, full, Rect::new(0, 0, 80, 39)).unwrap();
+    mouse(&mut app, MouseEventKind::Moved, (row.x + 2, row.y));
+    ticks(&mut app, tooltip::DWELL_TICKS.into());
+    let term = draw(&mut app, 80, 40);
+    assert!(row_text(&term, popup).contains(full));
 }

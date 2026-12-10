@@ -105,6 +105,9 @@ pub struct App {
     /// Terminal size of the last frame; picks the mobile view (`mobile.rs`).
     pub size: (u16, u16),
     pub hover: Option<Target>,
+    /// Ticks the pointer has sat on `hover` (`tooltip.md`): a popup appears at
+    /// `tooltip::DWELL_TICKS`.
+    pub hover_ticks: u16,
     pub hits: HitMap<Target>,
     pub theme: Theme,
     pub status: String,
@@ -136,6 +139,7 @@ impl App {
             toasts: Toasts::default(),
             size: (80, 24),
             hover: None,
+            hover_ticks: 0,
             hits: HitMap::default(),
             theme,
             status: String::new(),
@@ -158,6 +162,7 @@ impl App {
         self.win_drag = None;
         self.gallery.drag = None;
         self.mobile.press = None;
+        self.hover_ticks = 0;
     }
 
     // ---------------------------------------------------------------- keyboard
@@ -167,6 +172,8 @@ impl App {
             self.quit = true;
             return;
         }
+        // Any key dismisses a tooltip popup (`tooltip.md`); dwelling again re-arms it.
+        self.hover_ticks = 0;
         if self.is_mobile() && self.drag.is_none() && self.win_drag.is_none() {
             // Overlays from the desktop view don't carry over into the mobile shell.
             self.overlay = None;
@@ -382,6 +389,7 @@ impl App {
         }
         if matches!(m.kind, MouseEventKind::Down(_)) {
             self.status.clear();
+            self.hover_ticks = 0;
         }
         if m.kind == MouseEventKind::Moved {
             if let (Some(Overlay::Menu(menu)), Some(Target::Menu(MenuHit::Row(i)))) =
@@ -394,6 +402,9 @@ impl App {
                 (&mut self.overlay, &hit)
             {
                 *highlighted = *i;
+            }
+            if self.hover != hit {
+                self.hover_ticks = 0;
             }
             self.hover = hit;
             return;

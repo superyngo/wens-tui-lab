@@ -252,6 +252,12 @@ impl App {
         // Toasts only show (and so only count down) in the desktop view.
         self.gallery.job.running()
             || (!self.is_mobile() && self.toasts.wants_tick())
+            || (!self.is_mobile()
+                && self.hover_ticks < crate::tooltip::DWELL_TICKS
+                && self
+                    .hover
+                    .as_ref()
+                    .is_some_and(|t| crate::gallery::tip_for(t).is_some()))
             || self.is_mobile()
                 && (m.snack.is_some()
                     || m.refreshing > 0
@@ -265,6 +271,14 @@ impl App {
                 _ => None,
             };
             self.toasts.tick(hovered);
+            // The popup arms after a dwell and stays put; the status-line tip needs no tick.
+            if self
+                .hover
+                .as_ref()
+                .is_some_and(|t| crate::gallery::tip_for(t).is_some())
+            {
+                self.hover_ticks = (self.hover_ticks + 1).min(crate::tooltip::DWELL_TICKS);
+            }
         }
         // The demo job is work, not decoration: it runs whatever is on screen.
         if self.gallery.job.tick() {

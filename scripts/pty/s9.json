@@ -1,0 +1,10 @@
+{"args": ["target/debug/wens-tui-lab", "gallery"], "cols": 160, "rows": 40, "steps": [
+ ["key", "jjjjjjjjjjjjjj\r"], ["shot", "tooltip page: cursor on Save (default); status: Save: Write changes to disk"],
+ ["key", "\u001b[B"], ["shot", "↓: cursor to Export; status follows to Export: Export as JSON, CSV, or Markdown (匯出)"],
+ ["key", "\u001b[A"], ["mouse", 35, 30, 34, false], ["key", ""], ["key", ""], ["shot", "hover ~0.8s over Save: a popup appears right below it, over Export's row"],
+ ["mouse", 0, 30, 35, false], ["mouse", 0, 30, 35, true], ["shot", "a click there reaches Export underneath (never blocked); popup gone, cursor now Export"],
+ ["mouse", 35, 30, 34, false], ["key", ""], ["key", ""], ["shot", "hovering Save again re-arms the popup"],
+ ["key", "z"], ["shot", "any key dismisses the popup at once (cursor/status unchanged)"],
+ ["resize", 80, 40], ["key", "\u001b[B"], ["shot", "80 cols: the long row is cut with a …; cursor moves to it"],
+ ["mouse", 35, 30, 36, false], ["key", ""], ["key", ""], ["shot", "hovering the truncated row: the popup shows the full, uncut text"]
+]}

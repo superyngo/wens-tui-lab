@@ -89,7 +89,9 @@ pub fn bar(app: &App) -> Bar {
             hints: vec![h("esc", "restore", ESC, 0), h("release", "keep", None, 1)],
         };
     }
-    let message = (!app.status.is_empty()).then(|| app.status.clone());
+    let message = (!app.status.is_empty())
+        .then(|| app.status.clone())
+        .or_else(|| gallery::tip_status(app));
     let mut hints = match &app.overlay {
         Some(Overlay::Menu(_)) => vec![
             h("esc", "close", ESC, 0),
@@ -212,6 +214,7 @@ fn gallery_hints(app: &App) -> Vec<Hint> {
                     hints.push(h("⌫", "up", Some(KeyCode::Backspace), 1));
                 }
             }
+            gallery::TOOLTIP_PAGE => hints.push(h("↑↓", "move", None, 1)),
             gallery::TOAST_PAGE => hints.extend([
                 h("i", "info", ch('i'), 1),
                 h("w", "warning", ch('w'), 1),

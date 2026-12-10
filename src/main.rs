@@ -16,6 +16,7 @@ mod tabs;
 mod theme;
 mod tile;
 mod toast;
+mod tooltip;
 mod tree;
 mod ui;
 

@@ -13,7 +13,7 @@ use ratatui::{
 };
 
 use crate::{
-    app::{Action, App, Overlay, Target},
+    app::{Action, App, Mode, Overlay, Target},
     breadcrumb::{self, Seg},
     choice::{self, Choices, Row},
     geom::{fit_width, text_width, truncate_to_width},
@@ -23,6 +23,7 @@ use crate::{
     sidebar::{self, SidebarState},
     tabs::{self, TabsState},
     toast::Level,
+    tooltip,
     tree::{self, Status, TreeNode, TreeState},
 };
 
@@ -33,7 +34,7 @@ pub struct Page {
     pub try_it: &'static str,
 }
 
-pub const PAGES: [Page; 14] = [
+pub const PAGES: [Page; 15] = [
     Page {
         name: "split panes",
         spec: "split-panes.md",
@@ -118,6 +119,12 @@ pub const PAGES: [Page; 14] = [
         lab: "src/breadcrumb.rs; path of the tree's focused node: this page",
         try_it: "pick a node in the tree; click a segment or ⌫ to go up, … lists folded ones",
     },
+    Page {
+        name: "tooltip",
+        spec: "tooltip.md",
+        lab: "src/tooltip.rs; demo rows: this page",
+        try_it: "point at a row and wait, or ↑↓ to it: its tip shows in the status bar",
+    },
 ];
 
 pub const MENU_PAGE: usize = 2;
@@ -128,6 +135,7 @@ pub const PROGRESS_PAGE: usize = 10;
 pub const TABS_PAGE: usize = 11;
 pub const CHOICE_PAGE: usize = 12;
 pub const CRUMB_PAGE: usize = 13;
+pub const TOOLTIP_PAGE: usize = 14;
 
 pub const SIZES: [&str; 5] = ["small", "medium", "large", "ＸＬ 特大", "huge (n/a)"];
 
@@ -171,6 +179,8 @@ pub enum GTarget {
     CrumbMore,
     /// The breadcrumb row; its width decides what the `…` menu lists.
     CrumbBar,
+    /// One of the tooltip demo rows.
+    TipRow(usize),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -251,6 +261,8 @@ pub struct Gallery {
     pub job: Job,
     pub tabs: TabsState,
     pub choices: Choices,
+    /// The tooltip page's keyboard-focused demo row.
+    pub tip_cursor: usize,
 }
 
 fn node(id: &str, status: Status, children: Vec<TreeNode<String>>) -> TreeNode<String> {
@@ -321,6 +333,7 @@ impl Default for Gallery {
             job: Job::default(),
             tabs: TabsState::default(),
             choices: Choices::default(),
+            tip_cursor: 0,
         }
     }
 }
@@ -440,6 +453,13 @@ impl App {
                     if path.len() >= 2 {
                         self.crumb_go(path.len() - 2);
                     }
+                }
+                KeyCode::Up | KeyCode::Char('k') if self.gallery.active == TOOLTIP_PAGE => {
+                    self.gallery.tip_cursor = self.gallery.tip_cursor.saturating_sub(1);
+                }
+                KeyCode::Down | KeyCode::Char('j') if self.gallery.active == TOOLTIP_PAGE => {
+                    self.gallery.tip_cursor =
+                        (self.gallery.tip_cursor + 1).min(tooltip::ROWS.len() - 1);
                 }
                 KeyCode::Char('r') => self.gallery_reload(),
                 _ => {}
@@ -591,6 +611,10 @@ impl App {
                 GTarget::CrumbMore => {
                     gal.navigating = false;
                     self.open_crumb_menu();
+                }
+                GTarget::TipRow(i) => {
+                    gal.navigating = false;
+                    gal.tip_cursor = *i;
                 }
                 GTarget::Section(_) | GTarget::TabBar | GTarget::CrumbBar => {}
             },
@@ -991,6 +1015,20 @@ fn render_page(buf: &mut Buffer, area: Rect, app: &App, hits: &mut HitMap<Target
             hits,
         );
     }
+    let tip_rows = tooltip::ROWS.len() as u16;
+    if gal.active == TOOLTIP_PAGE && inner.height > tip_rows {
+        render_tooltip_rows(
+            buf,
+            Rect::new(
+                inner.x,
+                inner.bottom() - tip_rows - 1,
+                inner.width,
+                tip_rows,
+            ),
+            app,
+            hits,
+        );
+    }
     let mut x = inner.x;
     for (label, target) in controls(gal) {
         let w = text_width(label).min(inner.right().saturating_sub(x));
@@ -1141,6 +1179,38 @@ fn render_crumbs(buf: &mut Buffer, area: Rect, app: &App, hits: &mut HitMap<Targ
             Span::styled(breadcrumb::SEP, theme.muted()).render(Rect::new(sx, area.y, sw, 1), buf);
         }
     }
+}
+
+/// The tooltip demo rows: two buttons, then a row too long for its width.
+fn render_tooltip_rows(buf: &mut Buffer, area: Rect, app: &App, hits: &mut HitMap<Target>) {
+    let gal = &app.gallery;
+    for (i, row) in tooltip::ROWS.iter().enumerate() {
+        let rect = Rect::new(area.x, area.y + i as u16, area.width, 1);
+        let hover = app.hover == Some(g(GTarget::TipRow(i)));
+        let style = row_style(app, !gal.navigating && gal.tip_cursor == i, false, hover);
+        let text = tooltip::text(row, rect.width);
+        Span::styled(text, style).render(rect, buf);
+        hits.push(rect, g(GTarget::TipRow(i)));
+    }
+}
+
+/// The hover popup's text for a target, when it has one (`tooltip.md`).
+pub fn tip_for(target: &Target) -> Option<&'static str> {
+    match target {
+        Target::Gallery(GTarget::TipRow(i)) => tooltip::ROWS.get(*i).map(tooltip::tip),
+        _ => None,
+    }
+}
+
+/// The keyboard path (`tooltip.md`): the tooltip page's focused row, shown in the status
+/// line instead of a popup.
+pub fn tip_status(app: &App) -> Option<String> {
+    let gal = &app.gallery;
+    if app.mode != Mode::Gallery || gal.active != TOOLTIP_PAGE || gal.navigating {
+        return None;
+    }
+    let row = &tooltip::ROWS[gal.tip_cursor];
+    Some(format!("{}: {}", tooltip::label(row), tooltip::tip(row)))
 }
 
 /// Two rows: state line (spinner or still mark, word, count), then the gauge — drawn only

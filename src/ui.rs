@@ -13,10 +13,12 @@ use crate::{
     app::{App, Mode, Overlay, Target, pane_title},
     desk::{self, WinButton, WinState},
     dialog::{self, DialogButton},
+    gallery,
     geom::{centered_rect, fit_width, truncate_to_width},
     hitmap::HitMap,
     tile::{self, Axis, Preset},
     toast::Level,
+    tooltip,
 };
 
 pub const MIN_W: u16 = 24;
@@ -50,6 +52,7 @@ pub fn render(frame: &mut Frame, app: &App) -> HitMap<Target> {
     render_bar(buf, bar, app, &mut hits);
     // Toasts: above content, below every overlay (toast.md).
     render_toasts(buf, work, app, &mut hits);
+    render_tooltip(buf, work, app);
     match &app.overlay {
         None => {}
         Some(Overlay::Menu(menu)) => {
@@ -387,6 +390,27 @@ fn render_toasts(buf: &mut Buffer, area: Rect, app: &App, hits: &mut HitMap<Targ
         Paragraph::new(lines).render(text, buf);
         hits.push(rect, Target::Toast(id));
     }
+}
+
+/// The hover popup (`tooltip.md`): never in the hit map, so it never blocks a click; drawn
+/// only once an overlay is not up and the dwell has armed.
+fn render_tooltip(buf: &mut Buffer, area: Rect, app: &App) {
+    if app.overlay.is_some() || app.hover_ticks < tooltip::DWELL_TICKS {
+        return;
+    }
+    let Some(target) = &app.hover else { return };
+    let Some(text) = gallery::tip_for(target) else {
+        return;
+    };
+    let Some(anchor) = app.hits.rect_of(target) else {
+        return;
+    };
+    let Some(rect) = tooltip::place(anchor, text, area) else {
+        return;
+    };
+    Clear.render(rect, buf);
+    let style = app.theme.panel().patch(app.theme.accent());
+    Span::styled(fit_width(&format!(" {text} "), rect.width), style).render(rect, buf);
 }
 
 fn render_layout_dialog(
