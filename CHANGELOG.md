@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### 2026-12-11
+
+- docs: re-pin to repo-guides 5.0.0 (instructions v7; 5.0.0 changes only the work profile): CONTEXT gains `VCS: git`. Skipped instructions v7 hunks: H1 (work MUST rules in the precedence line), H2/H3 (`VCS: none` readings)
+
 ### 2026-12-10
 
 - docs!: re-pin to repo-guides 4.0.0 (instructions v6): `conduct.align-done` replaces `conduct.align-first` (alignment states what done looks like and how it is checked); the `conduct.approve-change` pin names the optional authorization list; the user-level precedence line from 3.2.0 added
