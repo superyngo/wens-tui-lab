@@ -4,7 +4,7 @@
 (`~/repos/wensdev/skills/tui-components`) on real code. When a pattern here and the skill disagree,
 fix the skill.
 
-Guide: repo-guides 5.1.1
+Guide: repo-guides 5.2.0
 Profile: dev
 VCS: git
 
