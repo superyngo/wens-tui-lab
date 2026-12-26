@@ -1,7 +1,7 @@
-<!-- repo-guides template instructions v8 @5.4.0 -->
+<!-- repo-guides template instructions v9 @5.6.1 -->
 # AGENTS — wens-tui-lab
 
-Start at [CONTEXT.md](CONTEXT.md). Guide: repo-guides 5.4.0, Profile: dev.
+Start at [CONTEXT.md](CONTEXT.md). Guide: repo-guides 5.6.1, Profile: dev.
 Follow the conduct of that profile (`repo-guides` skill, references/profiles/dev.md).
 User-level instructions win a contradiction with this file, except for `conduct.no-destroy`,
 `conduct.no-secrets`, `conduct.backup-outside-git`, and `ops.remote-gate`: there the stricter applies.
@@ -23,5 +23,6 @@ User-level instructions win a contradiction with this file, except for `conduct.
 
 ## This repo
 
+- Host or cross-repo facts this repo lacks: `~/.config/repo-guides/index.md`, if it exists (`docs.host-index`).
 - The lab proves the `tui-components` skill on real code: when a pattern here and the skill disagree, fix the skill (wensdev `skills/tui-components`) in the same piece of work.
 - Mobile-view changes are verified on a Termux device by the owner; until then they wait in [BACKLOG](docs/plan/BACKLOG.md) §Pending verification.

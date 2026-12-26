@@ -4,7 +4,7 @@
 (`~/repos/wensdev/skills/tui-components`) on real code. When a pattern here and the skill disagree,
 fix the skill.
 
-Guide: repo-guides 5.4.0
+Guide: repo-guides 5.6.1
 Profile: dev
 VCS: git
 
@@ -36,6 +36,14 @@ VCS: git
 | [`docs/audit/`](docs/audit/README.md) | Point-in-time sweeps for bugs, dead code, inconsistency, plus assessment / verification runs | No — historical | Frozen once findings are addressed; only `Status:` changes |
 | [`docs/memo/`](docs/memo/README.md) | The human's notes: ideas still forming, loose thinking, background | No — not evidence of behavior | Free-form; edited by people, by agents only on request |
 | `docs/tmp/` | Scratch; `<agent>-scratch/` is gitignored | No | Swept at each release: promoted, archived to `tmp/archive/YYYY-MM.tar.gz`, or trashed |
+
+## Skills
+
+### Development skills
+
+| Skill | Checked against | Date | Covers here |
+|---|---|---|---|
+| `tui-components` | unknown | — | Every pattern the lab shows |
 
 ## Reading order
 
