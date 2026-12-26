@@ -4,6 +4,7 @@
 
 ### 2026-12-26
 
+- docs: update to repo-guides 5.7.1 (version stamps only; `docs.rewrite-compare` and `docs.adapted-source` apply to later changes)
 - docs: update to repo-guides 5.6.1 (instructions v9): facts about the host or another repo are found through the host index; `CONTEXT.md` lists the skills the design follows
 
 ### 2026-12-25
